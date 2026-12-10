@@ -1,0 +1,183 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quiet Monument — Private Digital Monuments</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'cotton': '#F4F1E8',
+        'cotton-inset': '#ECE7DA',
+        'archival-sheet': '#FAF8F3',
+        'archival-rule': '#E2DDD2',
+        'ink': '#1E1D1B',
+        'stone': '#6B655D',
+        'sage': '#6E7462',
+        'amber-glow': '#C47A3B',
+        'amber-text': '#9A5B25',
+        'amber-stroke': '#8E6C48',
+        'hairline': '#DCD6C8',
+        'light-primary': '#6E7462',
+        'light-on-primary': '#F4F1E8',
+        'light-surface': '#F4F1E8',
+        'light-on-surface': '#1E1D1B',
+        'light-surface-container': '#ECE7DA',
+        'light-on-surface-variant': '#6B655D',
+        'light-outline': '#DCD6C8',
+      },
+      borderRadius: {
+        'none': '0px',
+        'sm': '2px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'gutter-2xl': '48px',
+      },
+      fontFamily: {
+        'display': ['"Newsreader"', 'serif'],
+        'headline': ['"Newsreader"', 'serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['42px', { lineHeight: '48px', letterSpacing: '-0.02em', fontWeight: '400' }],
+        'display-lg-mobile': ['34px', { lineHeight: '40px', letterSpacing: '-0.015em', fontWeight: '400' }],
+        'body-lg': ['18px', { lineHeight: '28px', letterSpacing: '-0.005em', fontWeight: '400' }],
+        'body-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.02em', fontWeight: '400' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.14em', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '240ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&amp;family=JetBrains+Mono:wght@400;500&amp;family=Newsreader:ital,opsz,wght@0,6..72,400;1,6..72,400&amp;display=swap" rel="stylesheet">
+  <style>
+    .cotton-paper {
+      background-color: #F4F1E8;
+      background-image:
+        linear-gradient(132deg, rgba(244, 241, 232, 0) 36%, rgba(238, 204, 138, 0.14) 68%, rgba(236, 198, 128, 0.24) 100%),
+        radial-gradient(ellipse 68% 58% at 88% 10%, rgba(236, 198, 128, 0.22) 0%, rgba(244, 241, 232, 0) 68%),
+        radial-gradient(rgba(30, 29, 27, 0.028) 1px, transparent 0),
+        radial-gradient(rgba(107, 101, 93, 0.022) 1px, transparent 0);
+      background-size: 100% 100%, 100% 100%, 24px 24px, 18px 18px;
+      background-position: 0 0, 0 0, 0 0, 9px 9px;
+    }
+    .dappled-leaf-shadow {
+      filter: blur(10px);
+      opacity: 0.085;
+    }
+    .cover-container {
+      max-width: 820px;
+    }
+    .wordmark-serif {
+      font-size: 22px;
+      line-height: 28px;
+      letter-spacing: -0.015em;
+    }
+  </style>
+</head>
+<body class="cotton-paper text-light-on-surface antialiased selection:bg-light-surface-container">
+  <div class="relative min-h-[1024px] w-full flex flex-col justify-between items-center px-gutter-lg sm:px-gutter-2xl py-gutter-lg overflow-hidden" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Soft golden-hour dappled leaf shadow in top-right corner -->
+    <svg class="dappled-leaf-shadow absolute -top-8 -right-8 w-96 h-96 pointer-events-none" viewBox="0 0 400 400" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M290 -10C250 45 215 95 160 135C185 80 220 25 290 -10Z" fill="#6B655D"></path>
+      <path d="M370 20C315 70 275 130 215 170C245 110 295 55 370 20Z" fill="#6B655D"></path>
+      <path d="M410 95C340 130 285 180 225 215C265 155 330 115 410 95Z" fill="#6B655D"></path>
+      <ellipse cx="320" cy="70" rx="52" ry="18" transform="rotate(-38 320 70)" fill="#6B655D"></ellipse>
+    </svg>
+
+    <!-- 1. ULTRA-MINIMAL TOP BAR -->
+    <header class="relative z-10 w-full cover-container mx-auto flex items-center justify-between border-b border-light-outline pb-gutter-md">
+      <a href="#" class="font-display wordmark-serif text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm">
+        Quiet Monument
+      </a>
+      <a href="../keeper-signin/KeeperSignIn.html" class="font-body text-body-md text-light-on-surface-variant hover:text-light-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm">
+        <span data-design-text-token="body-md">Sign in as Keeper</span>
+      </a>
+    </header>
+
+    <!-- 2. CENTERED EDITORIAL HERO -->
+    <main class="relative z-10 w-full cover-container mx-auto my-auto flex flex-col items-center text-center py-gutter-xl">
+
+      <p data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-on-surface-variant mb-gutter-md">
+        PRIVATE DIGITAL MONUMENTS
+      </p>
+
+      <h1 data-component-id="typography-display" data-component-type="typography" data-component-variant="display" data-design-text-token="display-lg" class="font-display text-display-lg-mobile sm:text-display-lg text-light-on-surface text-balance max-w-2xl mb-gutter-lg">A quiet place to remember, owned by your family forever.</h1>
+
+      <p data-design-text-token="body-lg" class="font-body text-body-lg text-light-on-surface-variant text-pretty max-w-xl mb-gutter-xl">
+        One calm screen for a loved one&#39;s portrait, voice, and remembrance — with deeper stories tucked quietly away. No subscriptions, no social feeds.
+      </p>
+
+      <!-- Two balanced actions side by side -->
+      <div class="flex flex-wrap items-center justify-center gap-gutter-md">
+        <a href="../keeper-workspace/KeeperWorkspace.html" class="inline-flex items-center justify-center bg-light-on-surface text-light-on-primary hover:bg-light-on-surface/90 rounded-full px-gutter-lg py-gutter-sm transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Create a Monument</span>
+        </a>
+
+        <a href="../sunlit-archival-herbarium/SunlitArchivalHerbarium.html" class="inline-flex items-center justify-center border border-light-outline hover:border-light-on-surface-variant rounded-full px-gutter-lg py-gutter-sm text-light-on-surface transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">View an Example</span>
+        </a>
+      </div>
+
+    </main>
+
+    <!-- 3. THREE QUIET TEXT-ONLY EDITORIAL PILLARS SEPARATED BY HAIRLINE VERTICAL RULES -->
+    <section aria-label="Archival principles" class="relative z-10 w-full cover-container mx-auto border-t border-light-outline pt-gutter-lg">
+      <div class="grid grid-cols-1 md:grid-cols-3 md:divide-x divide-light-outline gap-gutter-lg md:gap-0">
+
+        <div class="md:pr-gutter-lg flex flex-col gap-gutter-xs text-left">
+          <h2 data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-on-surface">
+            Yours Forever
+          </h2>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant text-pretty">
+            Confirmed by a permanent Ownership Deed. Never locked behind recurring fees.
+          </p>
+        </div>
+
+        <div class="md:px-gutter-lg flex flex-col gap-gutter-xs text-left">
+          <h2 data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-on-surface">
+            Private by Default
+          </h2>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant text-pretty">
+            Encrypted on your device. Relatives enter via one private Family Pass without creating an account.
+          </p>
+        </div>
+
+        <div class="md:pl-gutter-lg flex flex-col gap-gutter-xs text-left">
+          <h2 data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-on-surface">
+            Built for Decades
+          </h2>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant text-pretty">
+            Dual independent archiving and a printable paper Relic Passport for future generations.
+          </p>
+        </div>
+
+      </div>
+    </section>
+
+  </div>
+
+
+</body></html>

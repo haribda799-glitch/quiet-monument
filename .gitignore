@@ -1,0 +1,47 @@
+# Node.js & pnpm
+node_modules/
+.pnpm-store/
+dist/
+dist-ssr/
+.vite/
+*.tsbuildinfo
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+coverage/
+
+# Python & Vyper
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.ape/
+contracts/build/
+*.egg-info/
+
+# Environment files
+.env
+.env*
+!.env.example
+
+# OS & Editor files
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+Desktop.ini
+*~
+*.swp
+*.swo
+.idea/
+
+# Local archive drafts & encrypted relic containers
+*.relic-draft.zip
+*.relic.enc

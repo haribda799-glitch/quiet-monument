@@ -1,0 +1,318 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Keeper Workspace — Ivan Petrovich Sokolov</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'cotton': '#F4F1E8',
+        'cotton-inset': '#ECE7DA',
+        'archival-sheet': '#FAF8F3',
+        'archival-rule': '#E2DDD2',
+        'ink': '#1E1D1B',
+        'stone': '#6B655D',
+        'sage': '#6E7462',
+        'amber-glow': '#C47A3B',
+        'amber-text': '#9A5B25',
+        'amber-stroke': '#8E6C48',
+        'hairline': '#DCD6C8',
+        'light-primary': '#6E7462',
+        'light-on-primary': '#F4F1E8',
+        'light-surface': '#F4F1E8',
+        'light-on-surface': '#1E1D1B',
+        'light-surface-container': '#ECE7DA',
+        'light-on-surface-variant': '#6B655D',
+        'light-outline': '#DCD6C8',
+      },
+      borderRadius: {
+        'none': '0px',
+        'sm': '2px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'gutter-2xl': '48px',
+      },
+      fontFamily: {
+        'display': ['"Newsreader"', 'serif'],
+        'headline': ['"Newsreader"', 'serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['42px', { lineHeight: '48px', letterSpacing: '-0.02em', fontWeight: '400' }],
+        'display-lg-mobile': ['34px', { lineHeight: '40px', letterSpacing: '-0.015em', fontWeight: '400' }],
+        'body-lg': ['18px', { lineHeight: '28px', letterSpacing: '-0.005em', fontWeight: '400' }],
+        'body-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.02em', fontWeight: '400' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.14em', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '240ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&amp;family=JetBrains+Mono:wght@400;500&amp;family=Newsreader:ital,opsz,wght@0,6..72,400;1,6..72,400&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .cotton-paper {
+      background-color: #F4F1E8;
+      background-image:
+        linear-gradient(132deg, rgba(244, 241, 232, 0) 36%, rgba(238, 204, 138, 0.12) 68%, rgba(236, 198, 128, 0.20) 100%),
+        radial-gradient(rgba(30, 29, 27, 0.025) 1px, transparent 0);
+      background-size: 100% 100%, 24px 24px;
+    }
+    .dappled-leaf-shadow {
+      filter: blur(10px);
+      opacity: 0.075;
+    }
+    .archival-sheet {
+      background-color: #FAF8F3;
+      border-color: #E2DDD2;
+    }
+    .workspace-shell {
+      max-width: 1140px;
+    }
+    .rail-col {
+      width: 250px;
+    }
+  </style>
+</head>
+<body class="cotton-paper text-light-on-surface antialiased selection:bg-light-surface-container">
+  <div class="relative min-h-[1024px] w-full flex flex-col items-center px-gutter-lg sm:px-gutter-2xl py-gutter-lg overflow-x-hidden" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Soft golden-hour dappled leaf shadow in top-right corner -->
+    <svg class="dappled-leaf-shadow absolute -top-8 -right-8 w-80 h-80 pointer-events-none" viewBox="0 0 400 400" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M290 -10C250 45 215 95 160 135C185 80 220 25 290 -10Z" fill="#6B655D"></path>
+      <path d="M370 20C315 70 275 130 215 170C245 110 295 55 370 20Z" fill="#6B655D"></path>
+      <ellipse cx="320" cy="70" rx="52" ry="18" transform="rotate(-38 320 70)" fill="#6B655D"></ellipse>
+    </svg>
+
+    <!-- 1. CALM TOP BAR -->
+    <header class="relative z-10 w-full workspace-shell mx-auto flex flex-wrap items-center justify-between gap-gutter-md border-b border-light-outline pb-gutter-md mb-gutter-xl">
+      <nav aria-label="Breadcrumb" class="flex items-center gap-gutter-sm text-light-on-surface-variant">
+        <span data-design-text-token="label-sm" class="font-label text-label-sm">Family Shelf (2)</span>
+        <span aria-hidden="true" class="font-label text-label-sm">/</span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">Ivan Petrovich Sokolov · Draft</span>
+      </nav>
+
+      <div class="flex flex-wrap items-center gap-gutter-md">
+        <button id="save-draft-btn" type="button" class="font-body text-body-md text-light-on-surface-variant hover:text-light-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm py-gutter-xs">
+          <span id="save-draft-label" data-design-text-token="body-md">Save Draft Locally</span>
+        </button>
+
+        <a href="../sunlit-archival-herbarium/SunlitArchivalHerbarium.html" class="inline-flex items-center justify-center border border-light-outline hover:border-light-on-surface-variant rounded-full px-gutter-md py-gutter-xs text-light-on-surface transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Preview Monument</span>
+        </a>
+
+        <a href="../sealing-ritual/SealingRitual.html" class="inline-flex items-center justify-center bg-light-on-surface text-light-on-primary hover:bg-light-on-surface/90 rounded-full px-gutter-md py-gutter-xs transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Proceed to Seal</span>
+        </a>
+      </div>
+    </header>
+
+    <!-- 2-COLUMN EDITORIAL WORKSPACE -->
+    <div class="relative z-10 w-full workspace-shell mx-auto flex flex-col md:flex-row items-start gap-gutter-2xl pb-gutter-2xl">
+
+      <!-- 2. LEFT NARROW RAIL (250px) -->
+      <aside aria-label="Family shelf and sections" class="w-full md:w-auto rail-col shrink-0 flex flex-col gap-gutter-lg">
+
+        <!-- FAMILY SHELF -->
+        <div class="flex flex-col gap-gutter-sm">
+          <p data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-on-surface-variant">
+            FAMILY SHELF
+          </p>
+          <ul class="flex flex-col gap-gutter-xs">
+            <li>
+              <a href="#" class="block px-gutter-sm py-gutter-xs rounded-sm bg-light-surface-container text-light-on-surface font-body text-body-md">
+                <span data-design-text-token="body-md">Ivan Petrovich · Draft</span>
+              </a>
+            </li>
+            <li>
+              <a href="#" class="block px-gutter-sm py-gutter-xs rounded-sm text-light-on-surface-variant hover:text-light-on-surface font-body text-body-md transition-colors">
+                <span data-design-text-token="body-md">Maria Ivanovna · Edition 1</span>
+              </a>
+            </li>
+          </ul>
+          <button type="button" class="self-start px-gutter-sm py-gutter-xs text-light-on-surface-variant hover:text-light-on-surface font-label text-label-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm">
+            <span data-design-text-token="label-lg">+ New Monument</span>
+          </button>
+        </div>
+
+        <div class="w-full border-t border-light-outline" aria-hidden="true"></div>
+
+        <!-- VISIBLE MONUMENT -->
+        <div class="flex flex-col gap-gutter-sm">
+          <p data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-on-surface-variant">
+            VISIBLE MONUMENT
+          </p>
+          <a href="#" class="px-gutter-sm py-gutter-xs rounded-sm bg-light-surface-container text-light-on-surface font-body text-body-md">
+            <span data-design-text-token="body-md">Monument Cover</span>
+          </a>
+        </div>
+
+        <!-- HIDDEN DRAWERS (OPTIONAL) -->
+        <div class="flex flex-col gap-gutter-sm">
+          <p data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-on-surface-variant">
+            HIDDEN DRAWERS (OPTIONAL)
+          </p>
+          <ul class="flex flex-col gap-gutter-xs">
+            <li>
+              <a href="../sunlit-archival-herbarium-drawer/SunlitArchivalHerbariumDrawer.html" class="block px-gutter-sm py-gutter-xs rounded-sm text-light-on-surface-variant hover:text-light-on-surface font-body text-body-md transition-colors">
+                <span data-design-text-token="body-md">Stories (2)</span>
+              </a>
+            </li>
+            <li>
+              <a href="../sunlit-archival-herbarium-drawer/SunlitArchivalHerbariumDrawer.html" class="block px-gutter-sm py-gutter-xs rounded-sm text-light-on-surface-variant hover:text-light-on-surface font-body text-body-md transition-colors">
+                <span data-design-text-token="body-md">Photos (0)</span>
+              </a>
+            </li>
+            <li>
+              <a href="../sunlit-archival-herbarium-drawer/SunlitArchivalHerbariumDrawer.html" class="block px-gutter-sm py-gutter-xs rounded-sm text-light-on-surface-variant hover:text-light-on-surface font-body text-body-md transition-colors">
+                <span data-design-text-token="body-md">Links (0)</span>
+              </a>
+            </li>
+          </ul>
+        </div>
+
+      </aside>
+
+      <!-- 3. MAIN RIGHT FORM AREA (max-width 640px) -->
+      <main class="w-full max-w-2xl flex flex-col">
+
+        <h1 data-component-id="typography-display" data-component-type="typography" data-component-variant="display" data-design-text-token="display-lg-mobile" class="font-display text-display-lg-mobile text-light-on-surface mb-gutter-xs">Monument Cover</h1>
+
+        <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant text-pretty mb-gutter-xl">
+          This is the single calm screen visitors see. Fill in at your own pace — any language is supported for your entries, and empty optional fields remain hidden.
+        </p>
+
+        <form class="flex flex-col gap-gutter-lg" onsubmit="return false;">
+
+          <!-- Full Name -->
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="field-fullname" data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-on-surface-variant">
+              Full Name
+            </label>
+            <input id="field-fullname" type="text" value="Ivan Petrovich Sokolov" class="archival-sheet w-full border rounded-sm px-gutter-md py-gutter-sm font-headline text-body-lg text-light-on-surface focus:outline-none focus:ring-1 focus:ring-sage focus:border-sage">
+          </div>
+
+          <!-- Born & Passed side-by-side + calendar toggle -->
+          <div class="flex flex-col gap-gutter-sm">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+              <div class="flex flex-col gap-gutter-xs">
+                <label for="field-born" data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-on-surface-variant">
+                  Born
+                </label>
+                <input id="field-born" type="text" value="1941" placeholder="1941 or May 14, 1941" class="archival-sheet w-full border rounded-sm px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:outline-none focus:ring-1 focus:ring-sage focus:border-sage">
+              </div>
+
+              <div class="flex flex-col gap-gutter-xs">
+                <label for="field-passed" data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-on-surface-variant">
+                  Passed
+                </label>
+                <input id="field-passed" type="text" value="2018" placeholder="2018" class="archival-sheet w-full border rounded-sm px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:outline-none focus:ring-1 focus:ring-sage focus:border-sage">
+              </div>
+            </div>
+
+            <label class="inline-flex items-center gap-gutter-sm cursor-pointer self-start mt-gutter-xs">
+              <input id="ics-toggle" type="checkbox" class="rounded-sm border-light-outline text-light-primary focus:ring-sage">
+              <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">
+                Add exact month &amp; day for calendar reminder (.ics)
+              </span>
+            </label>
+          </div>
+
+          <!-- One-line Remembrance Note (optional) -->
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="field-note" data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-on-surface-variant">
+              One-line Remembrance Note (optional)
+            </label>
+            <input id="field-note" type="text" value="He knew how to listen to the sea and fix any watch." class="archival-sheet w-full border rounded-sm px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:outline-none focus:ring-1 focus:ring-sage focus:border-sage">
+          </div>
+
+          <!-- Tactile paper dropzone: Main Portrait -->
+          <div class="flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-on-surface-variant">
+              Main Portrait
+            </span>
+            <div class="archival-sheet border rounded-sm p-gutter-md flex items-center justify-between gap-gutter-md">
+              <div class="flex items-center gap-gutter-md">
+                <div class="w-16 h-20 overflow-hidden rounded-sm border border-light-outline shrink-0">
+                  <img src="https://lh3.googleusercontent.com/aida/ALJJyrCQELSFYFS6c30EFAFs3f4lrAv8cKTL8HwRvR2Dg1NpHMFdfZvTeNs-tsMUAH523WmNGNmpSijVVOM7NBrEtlFprdkFT0oTKeWwVoQnmSbOQQOHC8gmfbcDiK2phVgHesJjpTpNzUgiiozN7pFlD2gLs_pfNr6Qzl-DdXJf7ZkKLUkc19uxBdvCyJrfQWBTw-1NVB1icCADZGZfjiQoXWbQJbdl0Z7k5jU8bh5H6pq_dDM0JuIOgmo3obnQvPtc" alt="Uploaded portrait of Ivan Petrovich Sokolov" class="w-full h-full object-cover scale-110">
+                </div>
+                <div class="flex flex-col gap-gutter-xs">
+                  <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface">
+                    portrait_ivan_sokolov.jpg
+                  </span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">
+                    Original file preserved without compression
+                  </span>
+                </div>
+              </div>
+              <button type="button" class="border border-light-outline hover:border-light-on-surface-variant rounded-full px-gutter-md py-gutter-xs font-label text-label-lg text-light-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage shrink-0">
+                <span data-design-text-token="label-lg">Replace</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Tactile paper dropzone: Voice Note (optional) -->
+          <div class="flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-on-surface-variant">
+              Voice Note (optional, 15–90 sec)
+            </span>
+            <div class="archival-sheet border border-dashed rounded-sm p-gutter-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-gutter-md">
+              <div class="flex flex-col gap-gutter-xs">
+                <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface">
+                  Drop an audio clip here, or choose a file
+                </span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">
+                  Even a brief voice clip from an old video or message is priceless.
+                </span>
+              </div>
+              <button type="button" class="border border-light-outline hover:border-light-on-surface-variant rounded-full px-gutter-md py-gutter-xs font-label text-label-lg text-light-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage shrink-0">
+                <span data-design-text-token="label-lg">Select Audio</span>
+              </button>
+            </div>
+          </div>
+
+        </form>
+
+      </main>
+
+    </div>
+
+  </div>
+
+  <script>
+    (function () {
+      var saveBtn = document.getElementById('save-draft-btn');
+      var saveLabel = document.getElementById('save-draft-label');
+      if (saveBtn) {
+        saveBtn.addEventListener('click', function () {
+          saveLabel.textContent = 'Draft saved (.relic-draft.zip)';
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

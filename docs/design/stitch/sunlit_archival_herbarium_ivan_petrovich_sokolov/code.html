@@ -1,0 +1,338 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ivan Petrovich Sokolov — Sunlit Archival Herbarium</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'cotton': '#F4F1E8',
+        'cotton-inset': '#ECE7DA',
+        'archival-sheet': '#FAF8F3',
+        'archival-rule': '#E2DDD2',
+        'ink': '#1E1D1B',
+        'stone': '#6B655D',
+        'sage': '#6E7462',
+        'amber-glow': '#C47A3B',
+        'amber-text': '#9A5B25',
+        'amber-stroke': '#8E6C48',
+        'hairline': '#DCD6C8',
+        'light-primary': '#6E7462',
+        'light-on-primary': '#F4F1E8',
+        'light-surface': '#F4F1E8',
+        'light-on-surface': '#1E1D1B',
+        'light-surface-container': '#ECE7DA',
+        'light-on-surface-variant': '#6B655D',
+        'light-outline': '#DCD6C8',
+      },
+      borderRadius: {
+        'none': '0px',
+        'sm': '2px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'gutter-2xl': '48px',
+      },
+      fontFamily: {
+        'display': ['"Newsreader"', 'serif'],
+        'headline': ['"Newsreader"', 'serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['42px', { lineHeight: '48px', letterSpacing: '-0.02em', fontWeight: '400' }],
+        'display-lg-mobile': ['34px', { lineHeight: '40px', letterSpacing: '-0.015em', fontWeight: '400' }],
+        'body-lg': ['18px', { lineHeight: '28px', letterSpacing: '-0.005em', fontWeight: '400' }],
+        'body-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.02em', fontWeight: '400' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.14em', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '240ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&amp;family=JetBrains+Mono:wght@400;500&amp;family=Newsreader:ital,opsz,wght@0,6..72,400;1,6..72,400&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .cotton-paper {
+      background-color: #F4F1E8;
+      background-image:
+        linear-gradient(132deg, rgba(244, 241, 232, 0) 36%, rgba(238, 204, 138, 0.14) 68%, rgba(236, 198, 128, 0.24) 100%),
+        radial-gradient(ellipse 68% 58% at 88% 10%, rgba(236, 198, 128, 0.22) 0%, rgba(244, 241, 232, 0) 68%),
+        radial-gradient(rgba(30, 29, 27, 0.028) 1px, transparent 0),
+        radial-gradient(rgba(107, 101, 93, 0.022) 1px, transparent 0);
+      background-size: 100% 100%, 100% 100%, 24px 24px, 18px 18px;
+      background-position: 0 0, 0 0, 0 0, 9px 9px;
+    }
+    .sunlit-print-shadow {
+      box-shadow: 0 18px 40px rgba(30, 29, 27, 0.07), 0 2px 6px rgba(30, 29, 27, 0.04);
+    }
+    .dappled-leaf-shadow {
+      filter: blur(10px);
+      opacity: 0.085;
+    }
+    .pressed-sprig-shadow {
+      filter: drop-shadow(0 3px 4px rgba(30, 29, 27, 0.12));
+    }
+    .herbarium-warmth-glow {
+      background: radial-gradient(circle at 50% 50%, rgba(196, 122, 59, 0.26) 0%, rgba(196, 122, 59, 0.08) 46%, rgba(244, 241, 232, 0) 74%);
+    }
+  </style>
+</head>
+<body class="cotton-paper text-light-on-surface antialiased selection:bg-light-surface-container">
+  <div class="relative min-h-[1024px] w-full flex flex-col justify-between items-center px-gutter-lg sm:px-gutter-2xl py-gutter-lg overflow-hidden" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Organic golden-afternoon dappled leaf shadows in upper-right corner -->
+    <svg class="dappled-leaf-shadow absolute -top-8 -right-8 w-96 h-96 pointer-events-none" viewBox="0 0 400 400" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M290 -10C250 45 215 95 160 135C185 80 220 25 290 -10Z" fill="#6B655D"></path>
+      <path d="M370 20C315 70 275 130 215 170C245 110 295 55 370 20Z" fill="#6B655D"></path>
+      <path d="M410 95C340 130 285 180 225 215C265 155 330 115 410 95Z" fill="#6B655D"></path>
+      <path d="M340 165C285 190 245 235 195 265C225 215 275 175 340 165Z" fill="#6B655D"></path>
+      <ellipse cx="320" cy="70" rx="52" ry="18" transform="rotate(-38 320 70)" fill="#6B655D"></ellipse>
+      <ellipse cx="255" cy="145" rx="44" ry="15" transform="rotate(-32 255 145)" fill="#6B655D"></ellipse>
+    </svg>
+
+    <!-- Top quiet space -->
+    <div class="h-1" aria-hidden="true"></div>
+
+    <!-- CLEAN ASYMMETRICAL 2-COLUMN SPREAD (max-width 1024px) -->
+    <main class="relative z-10 w-full max-w-5xl mx-auto my-auto py-gutter-md">
+      <div class="grid grid-cols-1 md:grid-cols-12 items-center gap-gutter-xl md:gap-gutter-2xl">
+
+        <!-- LEFT COLUMN (~50%): Large natural full-color 35mm film portrait with crisp even museum mat -->
+        <figure class="md:col-span-6 flex flex-col items-start">
+          <div class="w-full max-w-md bg-cotton p-gutter-md border border-light-outline sunlit-print-shadow rounded-sm">
+            <div class="w-full aspect-[4/5] overflow-hidden rounded-sm">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrCQELSFYFS6c30EFAFs3f4lrAv8cKTL8HwRvR2Dg1NpHMFdfZvTeNs-tsMUAH523WmNGNmpSijVVOM7NBrEtlFprdkFT0oTKeWwVoQnmSbOQQOHC8gmfbcDiK2phVgHesJjpTpNzUgiiozN7pFlD2gLs_pfNr6Qzl-DdXJf7ZkKLUkc19uxBdvCyJrfQWBTw-1NVB1icCADZGZfjiQoXWbQJbdl0Z7k5jU8bh5H6pq_dDM0JuIOgmo3obnQvPtc" alt="Warm 35mm film portrait of Ivan Petrovich Sokolov" class="w-full h-full object-cover scale-110">
+            </div>
+          </div>
+          <figcaption data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-on-surface-variant tabular-nums mt-gutter-md">
+            ARCHIVE NO. 001
+          </figcaption>
+        </figure>
+
+        <!-- RIGHT COLUMN (~50%): Airy left-aligned editorial rhythm -->
+        <section class="md:col-span-6 flex flex-col items-start text-left">
+
+          <!-- Tiny monospace dates -->
+          <p data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-on-surface-variant tabular-nums mb-gutter-md">
+            1941 — 2018
+          </p>
+
+          <!-- Large refined serif name -->
+          <h1 data-component-id="typography-display" data-component-type="typography" data-component-variant="display" data-design-text-token="display-lg" class="font-display text-display-lg-mobile sm:text-display-lg text-light-on-surface text-balance mb-gutter-lg">Ivan Petrovich Sokolov</h1>
+
+          <!-- Short warm memory line -->
+          <p data-design-text-token="body-lg" class="font-body text-body-lg text-light-on-surface-variant text-pretty max-w-md mb-gutter-xl">
+            He knew how to listen to the sea and fix any watch.
+          </p>
+
+          <!-- Tactile minimal audio bar -->
+          <div class="w-full max-w-sm border-t border-b border-light-outline py-gutter-md mb-gutter-xl">
+            <div class="flex items-center gap-gutter-md">
+              <button id="herb-voice-btn" type="button" aria-label="Play voice note" class="w-9 h-9 rounded-full border border-light-on-surface flex items-center justify-center text-light-on-surface hover:bg-light-surface-container transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage shrink-0">
+                <span id="herb-voice-icon" class="material-symbols-outlined text-base" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">play_arrow</span>
+              </button>
+
+              <div class="flex-1 flex flex-col gap-gutter-xs">
+                <span id="herb-voice-label" data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface tabular-nums">
+                  Voice note · 0:34
+                </span>
+                <div class="w-full h-px bg-light-outline relative overflow-hidden">
+                  <div id="herb-voice-progress" class="h-full bg-light-primary w-0 transition-all duration-state-change"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- UNIFIED RITUAL BUTTON: 44px Hold-to-Remember ring with stemless 5-petal kamon blossom filled with warm light -->
+          <div class="flex items-center gap-gutter-md">
+
+            <!-- 44px circular press-and-hold ring -->
+            <div class="relative w-11 h-11 flex items-center justify-center shrink-0">
+              <div id="herb-warmth-glow" class="herbarium-warmth-glow absolute -inset-6 pointer-events-none" aria-hidden="true"></div>
+              <button id="herb-hold-btn" type="button" aria-label="Hold to Remember for 3 seconds" class="relative z-10 w-11 h-11 rounded-full flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage select-none">
+                <!-- Outer circular bronze progress arc -->
+                <svg class="w-11 h-11 -rotate-90" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                  <circle cx="22" cy="22" r="20" stroke="#DCD6C8" stroke-width="1.25"></circle>
+                  <circle id="herb-hold-progress" cx="22" cy="22" r="20" stroke="#C47A3B" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="125.66" stroke-dashoffset="54"></circle>
+                </svg>
+
+                <!-- Stemless 5-petal kamon-inspired botanical blossom illuminated from center outward -->
+                <svg id="herb-hold-blossom" class="absolute w-6 h-6 transition-transform duration-state-change" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                  <defs>
+                    <radialGradient id="kamonWarmLight" cx="50%" cy="50%" r="55%">
+                      <stop offset="0%" stop-color="#D69650" stop-opacity="0.78"></stop>
+                      <stop offset="55%" stop-color="#C47A3B" stop-opacity="0.34"></stop>
+                      <stop offset="100%" stop-color="#F4F1E8" stop-opacity="0.08"></stop>
+                    </radialGradient>
+                  </defs>
+                  <!-- 5 symmetrical hairline petals (kamon crest / fine-line letterpress) -->
+                  <g stroke="#8E6C48" stroke-width="0.95" fill="url(#kamonWarmLight)">
+                    <path d="M16 15C13.8 11.2 13.8 6.4 16 4.2C18.2 6.4 18.2 11.2 16 15Z"></path>
+                    <path d="M16 15C13.8 11.2 13.8 6.4 16 4.2C18.2 6.4 18.2 11.2 16 15Z" transform="rotate(72 16 16)"></path>
+                    <path d="M16 15C13.8 11.2 13.8 6.4 16 4.2C18.2 6.4 18.2 11.2 16 15Z" transform="rotate(144 16 16)"></path>
+                    <path d="M16 15C13.8 11.2 13.8 6.4 16 4.2C18.2 6.4 18.2 11.2 16 15Z" transform="rotate(216 16 16)"></path>
+                    <path d="M16 15C13.8 11.2 13.8 6.4 16 4.2C18.2 6.4 18.2 11.2 16 15Z" transform="rotate(288 16 16)"></path>
+                  </g>
+                  <!-- Warm golden center point -->
+                  <circle cx="16" cy="16" r="1.9" fill="#C47A3B"></circle>
+                </svg>
+              </button>
+            </div>
+
+            <!-- Calm label + micro-caption -->
+            <div class="flex flex-col items-start gap-gutter-xs">
+              <span id="herb-hold-label" data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">
+                Hold to Remember
+              </span>
+              <span id="herb-hold-caption" data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">
+                Press for 3 seconds · Warmth rests here today
+              </span>
+            </div>
+
+          </div>
+
+        </section>
+
+      </div>
+    </main>
+
+    <!-- BOTTOM DETACHED NAVIGATION -->
+    <footer class="relative z-10 w-full max-w-5xl mx-auto border-t border-light-outline pt-gutter-md flex justify-center">
+      <nav aria-label="Herbarium archive links" class="flex flex-wrap items-center justify-center gap-gutter-md sm:gap-gutter-lg text-light-on-surface-variant">
+        <a href="../memorial-reading/KnigaPamyati.html#section-life-thread" class="font-body text-body-md hover:text-light-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm">
+          <span data-design-text-token="body-md">Stories</span>
+        </a>
+        <span aria-hidden="true" class="font-body text-body-md">·</span>
+        <a href="../memorial-reading/KnigaPamyati.html#section-photos" class="font-body text-body-md hover:text-light-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm">
+          <span data-design-text-token="body-md">Photos</span>
+        </a>
+        <span aria-hidden="true" class="font-body text-body-md">·</span>
+        <a href="../entry-cover/EntryCover.html" class="font-body text-body-md hover:text-light-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm">
+          <span data-design-text-token="body-md">Links</span>
+        </a>
+        <span aria-hidden="true" class="font-body text-body-md">·</span>
+        <a href="../sealing-ritual/SealingRitual.html" class="font-body text-body-md hover:text-light-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm">
+          <span data-design-text-token="body-md">Ownership Deed</span>
+        </a>
+      </nav>
+    </footer>
+
+  </div>
+
+  <script>
+    (function () {
+      var holdBtn = document.getElementById('herb-hold-btn');
+      var progressCircle = document.getElementById('herb-hold-progress');
+      var blossom = document.getElementById('herb-hold-blossom');
+      var holdLabel = document.getElementById('herb-hold-label');
+      var holdCaption = document.getElementById('herb-hold-caption');
+      var baseOffset = 54;
+      var holdRaf = null;
+      var startTime = null;
+      var duration = 3000;
+      var completed = false;
+
+      function step(ts) {
+        if (!startTime) startTime = ts;
+        var elapsed = ts - startTime;
+        var ratio = Math.min(1, elapsed / duration);
+        progressCircle.style.strokeDashoffset = String(baseOffset * (1 - ratio));
+        if (blossom) blossom.style.transform = 'scale(' + (1 + ratio * 0.14) + ')';
+        if (ratio >= 1) {
+          completed = true;
+          holdLabel.textContent = 'Moment Held';
+          holdCaption.textContent = 'Warmth rests here today';
+          return;
+        }
+        holdRaf = requestAnimationFrame(step);
+      }
+
+      function startHold() {
+        if (completed) return;
+        startTime = null;
+        holdRaf = requestAnimationFrame(step);
+      }
+
+      function endHold() {
+        if (holdRaf) cancelAnimationFrame(holdRaf);
+        if (!completed) {
+          progressCircle.style.strokeDashoffset = String(baseOffset);
+          if (blossom) blossom.style.transform = 'scale(1)';
+        }
+      }
+
+      if (holdBtn) {
+        holdBtn.addEventListener('pointerdown', startHold);
+        holdBtn.addEventListener('pointerup', endHold);
+        holdBtn.addEventListener('pointerleave', endHold);
+        holdBtn.addEventListener('pointercancel', endHold);
+      }
+
+      var voiceBtn = document.getElementById('herb-voice-btn');
+      var voiceIcon = document.getElementById('herb-voice-icon');
+      var voiceLabel = document.getElementById('herb-voice-label');
+      var progress = document.getElementById('herb-voice-progress');
+      var isPlaying = false;
+      var elapsed = 0;
+      var total = 34;
+      var timerId = null;
+
+      function formatTime(sec) {
+        var rem = Math.max(0, total - sec);
+        return '0:' + (rem < 10 ? '0' + rem : String(rem));
+      }
+
+      if (voiceBtn) {
+        voiceBtn.addEventListener('click', function () {
+          isPlaying = !isPlaying;
+          if (isPlaying) {
+            voiceIcon.textContent = 'pause';
+            voiceLabel.textContent = 'Voice note · ' + formatTime(elapsed);
+            timerId = setInterval(function () {
+              elapsed += 1;
+              if (elapsed >= total) {
+                elapsed = 0;
+                isPlaying = false;
+                clearInterval(timerId);
+                voiceIcon.textContent = 'play_arrow';
+                voiceLabel.textContent = 'Voice note · 0:34';
+                progress.style.width = '0%';
+              } else {
+                voiceLabel.textContent = 'Voice note · ' + formatTime(elapsed);
+                progress.style.width = Math.round((elapsed / total) * 100) + '%';
+              }
+            }, 1000);
+          } else {
+            clearInterval(timerId);
+            voiceIcon.textContent = 'play_arrow';
+            voiceLabel.textContent = 'Voice note · ' + formatTime(elapsed);
+          }
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

@@ -1,0 +1,21 @@
+# Quiet Monument — Antigravity Agent Rules (V0.1)
+
+## Mandatory Pre-Flight Requirement
+Before creating, modifying, moving, or deleting ANY file in this repository, every agent MUST first read:
+1. `ARCHITECTURE.md` (root architecture, data, cryptography, smart contract, and ritual specification)
+2. `docs/design/DESIGN.md` (and visual references inside `docs/design/stitch/`, once present)
+
+If a requested change conflicts with `ARCHITECTURE.md` or `docs/design/DESIGN.md`, stop and flag the conflict to the user rather than violating an invariant.
+
+## Hard Invariants (NEVER VIOLATE)
+1. **Zero Crypto Jargon in UI:** NEVER display words such as `NFT`, `mint`, `gas`, `wallet`, `blockchain`, `hash`, `token`, or `seed phrase` in user-facing UI (except inside the explicit technical verification section of the `Ownership Deed` drawer and printable PDF passport). Always use approved domain terminology: *Ownership Deed*, *Keeper*, *Family Shelf*, *Family Pass*, *Edition*, *Dual Permanent Archiving*.
+2. **Zero PII On-Chain:** `contracts/src/FamilyRelicRegistry.vy` MUST NEVER store names, dates, emails, photos, or notes. On-chain state is strictly limited to cryptographic pointers (`primary_uri`, `mirror_uri`), `content_hash`, edition numbers, statuses, timestamps, and EVM addresses.
+3. **Key-in-Fragment Security:** The symmetric decryption key (`DEK`, Base58-encoded 256-bit key) MUST ONLY travel in the URL hash fragment (`/r/<relicId>#k=<BASE58_DEK>`). NEVER place `DEK` in URL path segments, query parameters (`?k=`), analytics, logs, or HTTP requests/headers.
+4. **Law of Untouched Originals:** Media files (portrait, voice, photos) MUST be packed into the archive unmodified without lossy re-compression, with SHA-256 checksums recorded in `manifest.json`.
+5. **Storage-Agnostic Dual Replication:** Arweave (`primary_uri`, `ar://...`) is the mandatory primary commit. 0G Storage (`mirror_uri`, `0g://...`) is an independent asynchronous mirror; any timeout or failure in 0G MUST NOT block primary sealing on Base + Arweave.
+6. **V0.1 Privacy & Crypto Scope:** Implement `Private Family Pass` (100% client-side encrypted single `.relic.enc` container using standard `window.crypto.subtle` `AES-256-GCM` only, zero proprietary crypto libraries) as the active mode. Display `Open Cover, Private Drawers` as disabled / `Coming in V0.2`.
+7. **Design & Language Contract ("Sunlit Archival Herbarium"):**
+   - Strictly follow `docs/design/DESIGN.md` and `docs/design/stitch/`.
+   - `MonumentView` MUST remain strictly single-viewport (`100dvh`, zero vertical scrolling across desktop, tablet, and mobile), with optional sections (`Stories`, `Photos`, `Links`, `Ownership Deed`) opening in `ArchivalDrawer` and hiding automatically when empty.
+   - Never introduce dark mode, neon, top navbars on the Guest view, likes, counters, social feeds, or SaaS widgets.
+   - All system UI labels, buttons, placeholders, and technical messages MUST be strictly in **English**, while user-entered content MUST fully support any script (especially Latin and Cyrillic).

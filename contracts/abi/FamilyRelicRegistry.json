@@ -1,0 +1,713 @@
+[
+  {
+    "name": "RelicCreated",
+    "inputs": [
+      {
+        "name": "relic_id",
+        "type": "uint256",
+        "indexed": true
+      },
+      {
+        "name": "keeper",
+        "type": "address",
+        "indexed": true
+      },
+      {
+        "name": "co_guardian",
+        "type": "address",
+        "indexed": true
+      },
+      {
+        "name": "primary_uri",
+        "type": "string",
+        "indexed": false
+      },
+      {
+        "name": "mirror_uri",
+        "type": "string",
+        "indexed": false
+      },
+      {
+        "name": "content_hash",
+        "type": "bytes32",
+        "indexed": false
+      },
+      {
+        "name": "edition",
+        "type": "uint32",
+        "indexed": false
+      }
+    ],
+    "anonymous": false,
+    "type": "event"
+  },
+  {
+    "name": "EditionPublished",
+    "inputs": [
+      {
+        "name": "relic_id",
+        "type": "uint256",
+        "indexed": true
+      },
+      {
+        "name": "keeper",
+        "type": "address",
+        "indexed": true
+      },
+      {
+        "name": "edition",
+        "type": "uint32",
+        "indexed": false
+      },
+      {
+        "name": "primary_uri",
+        "type": "string",
+        "indexed": false
+      },
+      {
+        "name": "mirror_uri",
+        "type": "string",
+        "indexed": false
+      },
+      {
+        "name": "content_hash",
+        "type": "bytes32",
+        "indexed": false
+      }
+    ],
+    "anonymous": false,
+    "type": "event"
+  },
+  {
+    "name": "MirrorUriUpdated",
+    "inputs": [
+      {
+        "name": "relic_id",
+        "type": "uint256",
+        "indexed": true
+      },
+      {
+        "name": "keeper",
+        "type": "address",
+        "indexed": true
+      },
+      {
+        "name": "mirror_uri",
+        "type": "string",
+        "indexed": false
+      }
+    ],
+    "anonymous": false,
+    "type": "event"
+  },
+  {
+    "name": "RelicSealed",
+    "inputs": [
+      {
+        "name": "relic_id",
+        "type": "uint256",
+        "indexed": true
+      },
+      {
+        "name": "keeper",
+        "type": "address",
+        "indexed": true
+      }
+    ],
+    "anonymous": false,
+    "type": "event"
+  },
+  {
+    "name": "RelicRevoked",
+    "inputs": [
+      {
+        "name": "relic_id",
+        "type": "uint256",
+        "indexed": true
+      },
+      {
+        "name": "keeper",
+        "type": "address",
+        "indexed": true
+      }
+    ],
+    "anonymous": false,
+    "type": "event"
+  },
+  {
+    "name": "CoGuardianUpdated",
+    "inputs": [
+      {
+        "name": "relic_id",
+        "type": "uint256",
+        "indexed": true
+      },
+      {
+        "name": "previous_guardian",
+        "type": "address",
+        "indexed": true
+      },
+      {
+        "name": "new_guardian",
+        "type": "address",
+        "indexed": true
+      }
+    ],
+    "anonymous": false,
+    "type": "event"
+  },
+  {
+    "name": "KeeperTransferred",
+    "inputs": [
+      {
+        "name": "relic_id",
+        "type": "uint256",
+        "indexed": true
+      },
+      {
+        "name": "previous_keeper",
+        "type": "address",
+        "indexed": true
+      },
+      {
+        "name": "new_keeper",
+        "type": "address",
+        "indexed": true
+      },
+      {
+        "name": "via_inheritance",
+        "type": "bool",
+        "indexed": false
+      }
+    ],
+    "anonymous": false,
+    "type": "event"
+  },
+  {
+    "name": "InheritanceInitiated",
+    "inputs": [
+      {
+        "name": "relic_id",
+        "type": "uint256",
+        "indexed": true
+      },
+      {
+        "name": "claimant",
+        "type": "address",
+        "indexed": true
+      },
+      {
+        "name": "initiated_at",
+        "type": "uint256",
+        "indexed": false
+      },
+      {
+        "name": "unlock_at",
+        "type": "uint256",
+        "indexed": false
+      }
+    ],
+    "anonymous": false,
+    "type": "event"
+  },
+  {
+    "name": "InheritanceCancelled",
+    "inputs": [
+      {
+        "name": "relic_id",
+        "type": "uint256",
+        "indexed": true
+      },
+      {
+        "name": "claimant",
+        "type": "address",
+        "indexed": true
+      },
+      {
+        "name": "cancelled_by",
+        "type": "address",
+        "indexed": true
+      }
+    ],
+    "anonymous": false,
+    "type": "event"
+  },
+  {
+    "name": "MintFeeUpdated",
+    "inputs": [
+      {
+        "name": "previous_fee",
+        "type": "uint256",
+        "indexed": false
+      },
+      {
+        "name": "new_fee",
+        "type": "uint256",
+        "indexed": false
+      }
+    ],
+    "anonymous": false,
+    "type": "event"
+  },
+  {
+    "name": "TreasuryUpdated",
+    "inputs": [
+      {
+        "name": "previous_treasury",
+        "type": "address",
+        "indexed": true
+      },
+      {
+        "name": "new_treasury",
+        "type": "address",
+        "indexed": true
+      }
+    ],
+    "anonymous": false,
+    "type": "event"
+  },
+  {
+    "name": "AdminTransferred",
+    "inputs": [
+      {
+        "name": "previous_admin",
+        "type": "address",
+        "indexed": true
+      },
+      {
+        "name": "new_admin",
+        "type": "address",
+        "indexed": true
+      }
+    ],
+    "anonymous": false,
+    "type": "event"
+  },
+  {
+    "stateMutability": "payable",
+    "type": "function",
+    "name": "create_relic",
+    "inputs": [
+      {
+        "name": "primary_uri",
+        "type": "string"
+      },
+      {
+        "name": "mirror_uri",
+        "type": "string"
+      },
+      {
+        "name": "content_hash",
+        "type": "bytes32"
+      },
+      {
+        "name": "co_guardian",
+        "type": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256"
+      }
+    ]
+  },
+  {
+    "stateMutability": "nonpayable",
+    "type": "function",
+    "name": "publish_edition",
+    "inputs": [
+      {
+        "name": "relic_id",
+        "type": "uint256"
+      },
+      {
+        "name": "new_primary_uri",
+        "type": "string"
+      },
+      {
+        "name": "new_mirror_uri",
+        "type": "string"
+      },
+      {
+        "name": "new_content_hash",
+        "type": "bytes32"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "stateMutability": "nonpayable",
+    "type": "function",
+    "name": "set_mirror_uri",
+    "inputs": [
+      {
+        "name": "relic_id",
+        "type": "uint256"
+      },
+      {
+        "name": "new_mirror_uri",
+        "type": "string"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "stateMutability": "nonpayable",
+    "type": "function",
+    "name": "seal_relic",
+    "inputs": [
+      {
+        "name": "relic_id",
+        "type": "uint256"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "stateMutability": "nonpayable",
+    "type": "function",
+    "name": "revoke_relic",
+    "inputs": [
+      {
+        "name": "relic_id",
+        "type": "uint256"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "stateMutability": "nonpayable",
+    "type": "function",
+    "name": "set_co_guardian",
+    "inputs": [
+      {
+        "name": "relic_id",
+        "type": "uint256"
+      },
+      {
+        "name": "new_guardian",
+        "type": "address"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "stateMutability": "nonpayable",
+    "type": "function",
+    "name": "transfer_keepership",
+    "inputs": [
+      {
+        "name": "relic_id",
+        "type": "uint256"
+      },
+      {
+        "name": "new_keeper",
+        "type": "address"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "stateMutability": "nonpayable",
+    "type": "function",
+    "name": "initiate_inheritance",
+    "inputs": [
+      {
+        "name": "relic_id",
+        "type": "uint256"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "stateMutability": "nonpayable",
+    "type": "function",
+    "name": "cancel_inheritance",
+    "inputs": [
+      {
+        "name": "relic_id",
+        "type": "uint256"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "stateMutability": "nonpayable",
+    "type": "function",
+    "name": "finalize_inheritance",
+    "inputs": [
+      {
+        "name": "relic_id",
+        "type": "uint256"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "stateMutability": "view",
+    "type": "function",
+    "name": "get_keeper_relics",
+    "inputs": [
+      {
+        "name": "keeper",
+        "type": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256[]"
+      }
+    ]
+  },
+  {
+    "stateMutability": "nonpayable",
+    "type": "function",
+    "name": "set_mint_fee",
+    "inputs": [
+      {
+        "name": "new_fee",
+        "type": "uint256"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "stateMutability": "nonpayable",
+    "type": "function",
+    "name": "set_treasury",
+    "inputs": [
+      {
+        "name": "new_treasury",
+        "type": "address"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "stateMutability": "nonpayable",
+    "type": "function",
+    "name": "transfer_admin",
+    "inputs": [
+      {
+        "name": "new_admin",
+        "type": "address"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "stateMutability": "view",
+    "type": "function",
+    "name": "STATUS_ACTIVE",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8"
+      }
+    ]
+  },
+  {
+    "stateMutability": "view",
+    "type": "function",
+    "name": "STATUS_SEALED",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8"
+      }
+    ]
+  },
+  {
+    "stateMutability": "view",
+    "type": "function",
+    "name": "STATUS_REVOKED",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8"
+      }
+    ]
+  },
+  {
+    "stateMutability": "view",
+    "type": "function",
+    "name": "DEFAULT_TIMELOCK",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256"
+      }
+    ]
+  },
+  {
+    "stateMutability": "view",
+    "type": "function",
+    "name": "MAX_RELICS_PER_KEEPER",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256"
+      }
+    ]
+  },
+  {
+    "stateMutability": "view",
+    "type": "function",
+    "name": "admin",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address"
+      }
+    ]
+  },
+  {
+    "stateMutability": "view",
+    "type": "function",
+    "name": "treasury",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address"
+      }
+    ]
+  },
+  {
+    "stateMutability": "view",
+    "type": "function",
+    "name": "mint_fee",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256"
+      }
+    ]
+  },
+  {
+    "stateMutability": "view",
+    "type": "function",
+    "name": "next_relic_id",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256"
+      }
+    ]
+  },
+  {
+    "stateMutability": "view",
+    "type": "function",
+    "name": "relics",
+    "inputs": [
+      {
+        "name": "arg0",
+        "type": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "components": [
+          {
+            "name": "keeper",
+            "type": "address"
+          },
+          {
+            "name": "co_guardian",
+            "type": "address"
+          },
+          {
+            "name": "primary_uri",
+            "type": "string"
+          },
+          {
+            "name": "mirror_uri",
+            "type": "string"
+          },
+          {
+            "name": "content_hash",
+            "type": "bytes32"
+          },
+          {
+            "name": "edition",
+            "type": "uint32"
+          },
+          {
+            "name": "status",
+            "type": "uint8"
+          },
+          {
+            "name": "created_at",
+            "type": "uint256"
+          },
+          {
+            "name": "updated_at",
+            "type": "uint256"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "stateMutability": "view",
+    "type": "function",
+    "name": "claims",
+    "inputs": [
+      {
+        "name": "arg0",
+        "type": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "components": [
+          {
+            "name": "claimant",
+            "type": "address"
+          },
+          {
+            "name": "initiated_at",
+            "type": "uint256"
+          },
+          {
+            "name": "unlock_at",
+            "type": "uint256"
+          },
+          {
+            "name": "active",
+            "type": "bool"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "stateMutability": "nonpayable",
+    "type": "constructor",
+    "inputs": [
+      {
+        "name": "treasury",
+        "type": "address"
+      },
+      {
+        "name": "mint_fee",
+        "type": "uint256"
+      }
+    ],
+    "outputs": []
+  }
+]

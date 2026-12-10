@@ -1,0 +1,19 @@
+[project]
+name = "quiet-monument-contracts"
+version = "0.1.0"
+description = "Quiet Monument — FamilyRelicRegistry Vyper contract, tests, ABI export, and Base deployment tooling"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "vyper>=0.4.0,<0.5.0",
+    "titanoboa>=0.2.5",
+    "pytest>=8.0",
+    "web3>=7.0,<8.0",
+    "python-dotenv>=1.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.uv]
+package = false

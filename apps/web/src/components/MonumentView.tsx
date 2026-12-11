@@ -1,0 +1,255 @@
+import { useEffect, useRef, useState } from 'react';
+import type { RelicManifest } from '@quiet-monument/crypto-core';
+import type { OwnershipDeedMetadata } from '../data/exampleRelic.js';
+import { getVisibleDrawerTabs, type DrawerTabId } from '../services/drawerTabs.js';
+import { ArchivalDrawer } from './ArchivalDrawer.js';
+import { RemembranceRitual } from './RemembranceRitual.js';
+import { SunlitCanvas } from './SunlitCanvas.js';
+
+export interface MonumentViewProps {
+  manifest: RelicManifest;
+  mediaUrls: Record<string, string>;
+  deed: OwnershipDeedMetadata;
+  relicId: string;
+}
+
+function formatClock(totalSeconds: number): string {
+  const whole = Math.max(0, Math.round(totalSeconds));
+  const mins = Math.floor(whole / 60);
+  const secs = whole % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+/**
+ * Primary Monument Cover (`h-[100dvh] overflow-hidden` across desktop, tablet, and mobile).
+ * Displays ONLY Portrait, ARCHIVE NO. XXX, Dates, Name, Note, optional Voice trigger,
+ * isolated Hold-to-Remember ritual, and whisper-quiet bottom drawer links.
+ */
+export function MonumentView({ manifest, mediaUrls, deed, relicId }: MonumentViewProps) {
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<DrawerTabId>('stories');
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [audioProgress, setAudioProgress] = useState(0);
+  const [remainingSec, setRemainingSec] = useState<number>(
+    manifest.core.voice?.duration_sec ?? 0,
+  );
+  const [showTranscript, setShowTranscript] = useState(false);
+
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  const portraitPath = manifest.core.portrait.restored_path ?? manifest.core.portrait.original_path;
+  const portraitSrc = mediaUrls[portraitPath] ?? mediaUrls[manifest.core.portrait.original_path];
+
+  const voice = manifest.core.voice;
+  const voicePath = voice !== undefined ? (voice.cleaned_path ?? voice.original_path) : undefined;
+  const voiceSrc =
+    voice !== undefined && voicePath !== undefined
+      ? (mediaUrls[voicePath] ?? mediaUrls[voice.original_path])
+      : undefined;
+
+  useEffect(() => {
+    setRemainingSec(voice?.duration_sec ?? 0);
+    setAudioProgress(0);
+    setIsPlaying(false);
+    setShowTranscript(false);
+  }, [voice?.duration_sec, voiceSrc]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    return () => {
+      if (audio !== null) {
+        audio.pause();
+      }
+    };
+  }, []);
+
+  const toggleVoicePlayback = async () => {
+    const audio = audioRef.current;
+    if (audio === null) {
+      return;
+    }
+    if (isPlaying) {
+      audio.pause();
+      setIsPlaying(false);
+      return;
+    }
+    try {
+      await audio.play();
+      setIsPlaying(true);
+    } catch {
+      setIsPlaying(false);
+    }
+  };
+
+  const visibleTabs = getVisibleDrawerTabs(manifest);
+
+  const openDrawerTab = (tabId: DrawerTabId) => {
+    setActiveTab(tabId);
+    setDrawerOpen(true);
+  };
+
+  return (
+    <SunlitCanvas
+      lockedViewport
+      className="px-gutter-lg sm:px-gutter-2xl py-gutter-md sm:py-gutter-lg"
+    >
+      {/* Top quiet space */}
+      <div className="h-1 shrink-0" aria-hidden="true" />
+
+      {/* Clean asymmetrical 2-column spread (desktop) / single-viewport stack (mobile) */}
+      <main className="relative z-10 w-full max-w-5xl mx-auto my-auto min-h-0 flex items-center">
+        <div className="w-full grid grid-cols-1 md:grid-cols-12 items-center gap-gutter-md sm:gap-gutter-xl md:gap-gutter-2xl">
+          {/* LEFT COLUMN: 4:5 portrait in cotton museum mat + ARCHIVE NO. XXX */}
+          <figure className="md:col-span-6 flex flex-col items-center md:items-start">
+            <div className="w-full max-w-[210px] sm:max-w-[290px] md:max-w-[380px] lg:max-w-md max-h-[42dvh] md:max-h-[68dvh] bg-cotton p-gutter-sm sm:p-gutter-md border border-light-outline sunlit-print-shadow rounded-sm">
+              <div className="w-full aspect-[4/5] max-h-[calc(42dvh-18px)] md:max-h-[calc(68dvh-34px)] overflow-hidden rounded-sm bg-cotton-inset">
+                {portraitSrc !== undefined && (
+                  <img
+                    src={portraitSrc}
+                    alt={`Portrait of ${manifest.core.full_name}`}
+                    className="w-full h-full object-cover object-top"
+                  />
+                )}
+              </div>
+            </div>
+            <figcaption className="font-label text-label-sm uppercase text-light-on-surface-variant tabular-nums mt-gutter-sm sm:mt-gutter-md">
+              ARCHIVE NO. {deed.archiveNumber}
+            </figcaption>
+          </figure>
+
+          {/* RIGHT COLUMN: Editorial dates, name, note, discreet voice bar, Hold to Remember */}
+          <section className="md:col-span-6 flex flex-col items-center md:items-start text-center md:text-left min-w-0">
+            <p className="font-label text-label-sm uppercase text-light-on-surface-variant tabular-nums mb-gutter-xs sm:mb-gutter-md">
+              {manifest.core.birth_date_display} — {manifest.core.death_date_display}
+            </p>
+
+            <h1 className="font-display text-[28px] leading-[34px] sm:text-display-lg-mobile lg:text-display-lg text-light-on-surface text-balance mb-gutter-sm sm:mb-gutter-lg">
+              {manifest.core.full_name}
+            </h1>
+
+            {manifest.core.note !== undefined && manifest.core.note.trim().length > 0 && (
+              <p className="font-body text-body-md sm:text-body-lg text-light-on-surface-variant text-pretty max-w-md mb-gutter-md sm:mb-gutter-xl line-clamp-2">
+                {manifest.core.note}
+              </p>
+            )}
+
+            {/* Minimal inline voice bar (rendered only when voice exists) */}
+            {voice !== undefined && voiceSrc !== undefined && (
+              <div className="w-full max-w-sm border-t border-b border-light-outline py-gutter-sm sm:py-gutter-md mb-gutter-md sm:mb-gutter-xl text-left">
+                <audio
+                  ref={audioRef}
+                  src={voiceSrc}
+                  preload="metadata"
+                  onTimeUpdate={(event) => {
+                    const el = event.currentTarget;
+                    const duration = Number.isFinite(el.duration) && el.duration > 0
+                      ? el.duration
+                      : voice.duration_sec;
+                    if (duration > 0) {
+                      const ratio = Math.min(1, el.currentTime / duration);
+                      setAudioProgress(ratio * 100);
+                      setRemainingSec(Math.max(0, Math.ceil(duration - el.currentTime)));
+                    }
+                  }}
+                  onEnded={() => {
+                    setIsPlaying(false);
+                    setAudioProgress(0);
+                    setRemainingSec(voice.duration_sec);
+                  }}
+                />
+                <div className="flex items-center gap-gutter-md">
+                  <button
+                    type="button"
+                    aria-label={isPlaying ? 'Pause voice note' : 'Play voice note'}
+                    onClick={() => {
+                      void toggleVoicePlayback();
+                    }}
+                    className="w-9 h-9 rounded-full border border-light-on-surface flex items-center justify-center text-light-on-surface hover:bg-light-surface-container transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage shrink-0 cursor-pointer"
+                  >
+                    {isPlaying ? (
+                      <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                        <rect x="2" y="2" width="2.8" height="8" />
+                        <rect x="7.2" y="2" width="2.8" height="8" />
+                      </svg>
+                    ) : (
+                      <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                        <path d="M3 1.8L10.2 6L3 10.2V1.8Z" />
+                      </svg>
+                    )}
+                  </button>
+
+                  <div className="flex-1 flex flex-col gap-gutter-xs min-w-0">
+                    <div className="flex items-center justify-between gap-gutter-sm">
+                      <span className="font-label text-label-lg text-light-on-surface tabular-nums">
+                        Voice note · {formatClock(remainingSec)}
+                      </span>
+                      {typeof voice.transcript === 'string' && voice.transcript.trim().length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowTranscript((prev) => !prev)}
+                          className="font-label text-label-sm text-light-on-surface-variant hover:text-light-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm cursor-pointer"
+                        >
+                          {showTranscript ? 'Hide note' : 'Read'}
+                        </button>
+                      )}
+                    </div>
+                    <div className="w-full h-px bg-light-outline relative overflow-hidden">
+                      <div
+                        className="h-full bg-light-primary transition-all duration-150"
+                        style={{ width: `${audioProgress.toFixed(1)}%` }}
+                      />
+                    </div>
+                    {showTranscript && typeof voice.transcript === 'string' && (
+                      <p className="font-body text-[13px] leading-[18px] text-light-on-surface-variant line-clamp-2 pt-gutter-xs">
+                        {voice.transcript}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Signature isolated Hold-to-Remember ritual */}
+            <RemembranceRitual relicKey={relicId} />
+          </section>
+        </div>
+      </main>
+
+      {/* Bottom whisper-quiet navigation */}
+      <footer className="relative z-10 w-full max-w-5xl mx-auto border-t border-light-outline pt-gutter-sm sm:pt-gutter-md flex justify-center shrink-0">
+        <nav
+          aria-label="Herbarium archive links"
+          className="flex flex-wrap items-center justify-center gap-gutter-md sm:gap-gutter-lg text-light-on-surface-variant"
+        >
+          {visibleTabs.map((tab, index) => (
+            <span key={tab.id} className="inline-flex items-center gap-gutter-md sm:gap-gutter-lg">
+              {index > 0 && (
+                <span aria-hidden="true" className="font-body text-body-md">
+                  ·
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => openDrawerTab(tab.id)}
+                className="font-body text-body-md hover:text-light-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm cursor-pointer"
+              >
+                {tab.label}
+              </button>
+            </span>
+          ))}
+        </nav>
+      </footer>
+
+      <ArchivalDrawer
+        open={drawerOpen}
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        onClose={() => setDrawerOpen(false)}
+        manifest={manifest}
+        mediaUrls={mediaUrls}
+        deed={deed}
+        relicId={relicId}
+      />
+    </SunlitCanvas>
+  );
+}

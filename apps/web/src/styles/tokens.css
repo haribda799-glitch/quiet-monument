@@ -1,0 +1,392 @@
+@import "tailwindcss";
+
+@theme {
+  /* Colors */
+  --color-cotton: #F4F1E8;
+  --color-cotton-inset: #ECE7DA;
+  --color-archival-sheet: #FAF8F3;
+  --color-archival-rule: #E2DDD2;
+  --color-ink: #1E1D1B;
+  --color-stone: #6B655D;
+  --color-sage: #6E7462;
+  --color-amber-glow: #C47A3B;
+  --color-amber-warm: #D69650;
+  --color-amber-text: #9A5B25;
+  --color-amber-stroke: #8E6C48;
+  --color-hairline: #DCD6C8;
+
+  --color-light-primary: #6E7462;
+  --color-light-on-primary: #F4F1E8;
+  --color-light-surface: #F4F1E8;
+  --color-light-on-surface: #1E1D1B;
+  --color-light-surface-container: #ECE7DA;
+  --color-light-on-surface-variant: #6B655D;
+  --color-light-outline: #DCD6C8;
+
+  /* Border Radius */
+  --radius-none: 0px;
+  --radius-sm: 2px;
+  --radius-full: 9999px;
+
+  /* Spacing Scale */
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 16px;
+  --spacing-gutter-lg: 24px;
+  --spacing-gutter-xl: 32px;
+  --spacing-gutter-2xl: 48px;
+
+  /* Typography Families */
+  --font-display: "Newsreader", "Cormorant Garamond", "Lora", Georgia, serif;
+  --font-headline: "Newsreader", "Cormorant Garamond", "Lora", Georgia, serif;
+  --font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-label: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  /* Typography Scale */
+  --text-display-lg: 42px;
+  --text-display-lg--line-height: 48px;
+  --text-display-lg--letter-spacing: -0.02em;
+  --text-display-lg--font-weight: 400;
+
+  --text-display-lg-mobile: 34px;
+  --text-display-lg-mobile--line-height: 40px;
+  --text-display-lg-mobile--letter-spacing: -0.015em;
+  --text-display-lg-mobile--font-weight: 400;
+
+  --text-body-lg: 18px;
+  --text-body-lg--line-height: 28px;
+  --text-body-lg--letter-spacing: -0.005em;
+  --text-body-lg--font-weight: 400;
+
+  --text-body-md: 15px;
+  --text-body-md--line-height: 22px;
+  --text-body-md--letter-spacing: 0px;
+  --text-body-md--font-weight: 400;
+
+  --text-label-lg: 13px;
+  --text-label-lg--line-height: 18px;
+  --text-label-lg--letter-spacing: 0.02em;
+  --text-label-lg--font-weight: 400;
+
+  --text-label-sm: 11px;
+  --text-label-sm--line-height: 16px;
+  --text-label-sm--letter-spacing: 0.14em;
+  --text-label-sm--font-weight: 500;
+
+  /* Motion */
+  --transition-duration-state-change: 240ms;
+  --transition-timing-function-state-change: ease-out;
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    background-color: #F4F1E8;
+    color: #1E1D1B;
+    font-family: var(--font-body);
+  }
+}
+
+.cotton-paper {
+  background-color: #F4F1E8;
+  background-image:
+    linear-gradient(
+      132deg,
+      rgba(244, 241, 232, 0) 36%,
+      rgba(238, 204, 138, 0.14) 68%,
+      rgba(236, 198, 128, 0.24) 100%
+    ),
+    radial-gradient(
+      ellipse 68% 58% at 88% 10%,
+      rgba(236, 198, 128, 0.22) 0%,
+      rgba(244, 241, 232, 0) 68%
+    ),
+    radial-gradient(rgba(30, 29, 27, 0.028) 1px, transparent 0),
+    radial-gradient(rgba(107, 101, 93, 0.022) 1px, transparent 0);
+  background-size: 100% 100%, 100% 100%, 24px 24px, 18px 18px;
+  background-position: 0 0, 0 0, 0 0, 9px 9px;
+}
+
+.sunlit-print-shadow {
+  box-shadow: 0 18px 40px rgba(30, 29, 27, 0.07), 0 2px 6px rgba(30, 29, 27, 0.04);
+}
+
+.drawer-sheet-shadow {
+  box-shadow: -20px 0 48px rgba(30, 29, 27, 0.07);
+}
+
+.passport-card-shadow {
+  box-shadow: 0 6px 24px rgba(30, 29, 27, 0.05);
+}
+
+.dappled-leaf-shadow {
+  filter: blur(10px);
+  opacity: 0.085;
+}
+
+.herbarium-warmth-glow,
+.herbarium-sunlit-wash {
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(214, 150, 80, 0.25) 0%,
+    rgba(214, 150, 80, 0.16) 24%,
+    rgba(214, 150, 80, 0.07) 44%,
+    rgba(214, 150, 80, 0.018) 56%,
+    rgba(214, 150, 80, 0) 65%
+  );
+  filter: blur(12px);
+}
+
+.herbarium-inner-radiance {
+  background: radial-gradient(
+    circle at 50% 46%,
+    rgba(246, 206, 128, 0.48) 0%,
+    rgba(232, 175, 102, 0.28) 24%,
+    rgba(196, 122, 59, 0.12) 44%,
+    rgba(196, 122, 59, 0.028) 56%,
+    rgba(196, 122, 59, 0) 64%
+  );
+  filter: blur(10px);
+}
+
+.wordmark-serif {
+  font-size: 22px;
+  line-height: 28px;
+  letter-spacing: -0.015em;
+}
+
+.editorial-prose {
+  font-size: 18px;
+  line-height: 1.7;
+}
+
+/* Steady post-bloom glow defaults (exact match to progress=1 end state; used as-is for reduced motion) */
+.ritual-wash-lit {
+  opacity: 0.88;
+  transform: scale(1);
+}
+
+.ritual-radiance-lit {
+  opacity: 0.86;
+  transform: scale(1);
+}
+
+.ritual-blossom-lit {
+  filter: drop-shadow(0 1px 6px rgba(214, 150, 80, 0.28));
+}
+
+.ritual-mote {
+  opacity: 0.32;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Starts at exact progress=1 values (opacity 0.88, scale 1) so 3000ms lock-in has zero snap */
+  @keyframes ritualOuterWashBreath {
+    0%,
+    100% {
+      opacity: 0.88;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 1;
+      transform: scale(1.08);
+    }
+  }
+
+  /* Starts at exact progress=1 values (opacity 0.86, scale 1), swells to 1.08, exhales to 0.94 */
+  @keyframes ritualInnerRadianceBreath {
+    0%,
+    100% {
+      opacity: 0.86;
+      transform: scale(1);
+    }
+    35% {
+      opacity: 1;
+      transform: scale(1.08);
+    }
+    72% {
+      opacity: 0.65;
+      transform: scale(0.94);
+    }
+  }
+
+  @keyframes ritualBlossomGlow {
+    0%,
+    100% {
+      filter: drop-shadow(0 1px 6px rgba(214, 150, 80, 0.28));
+    }
+    50% {
+      filter: drop-shadow(0 2px 11px rgba(246, 206, 128, 0.44));
+    }
+  }
+
+  @keyframes ritualPetalSwayOuterLeft {
+    0%,
+    100% {
+      transform: rotate(0deg);
+    }
+    50% {
+      transform: rotate(-1.8deg);
+    }
+  }
+
+  @keyframes ritualPetalSwayOuterRight {
+    0%,
+    100% {
+      transform: rotate(0deg);
+    }
+    50% {
+      transform: rotate(1.8deg);
+    }
+  }
+
+  @keyframes ritualPetalSwayMidLeft {
+    0%,
+    100% {
+      transform: rotate(0deg);
+    }
+    50% {
+      transform: rotate(-1.3deg);
+    }
+  }
+
+  @keyframes ritualPetalSwayMidRight {
+    0%,
+    100% {
+      transform: rotate(0deg);
+    }
+    50% {
+      transform: rotate(1.3deg);
+    }
+  }
+
+  @keyframes ritualMoteDriftA {
+    0% {
+      opacity: 0;
+      transform: translate(0px, 2px) scale(0.75);
+    }
+    24% {
+      opacity: 0.78;
+    }
+    72% {
+      opacity: 0.44;
+      transform: translate(2.3px, -11px) scale(1);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(1.2px, -18px) scale(0.82);
+    }
+  }
+
+  @keyframes ritualMoteDriftB {
+    0% {
+      opacity: 0;
+      transform: translate(0px, 2px) scale(0.75);
+    }
+    26% {
+      opacity: 0.72;
+    }
+    74% {
+      opacity: 0.4;
+      transform: translate(-2.1px, -10px) scale(0.98);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(-1.1px, -16px) scale(0.8);
+    }
+  }
+
+  @keyframes ritualMoteDriftC {
+    0% {
+      opacity: 0;
+      transform: translate(0px, 2px) scale(0.72);
+    }
+    28% {
+      opacity: 0.68;
+    }
+    75% {
+      opacity: 0.36;
+      transform: translate(-1.8px, -13px) scale(1.02);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(-0.6px, -20px) scale(0.78);
+    }
+  }
+
+  @keyframes ritualMoteDriftD {
+    0% {
+      opacity: 0;
+      transform: translate(0px, 1.5px) scale(0.76);
+    }
+    25% {
+      opacity: 0.74;
+    }
+    72% {
+      opacity: 0.38;
+      transform: translate(2px, -11px) scale(0.96);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(0.9px, -17px) scale(0.8);
+    }
+  }
+
+  .ritual-wash-lit {
+    animation: ritualOuterWashBreath 6s ease-in-out infinite;
+  }
+
+  .ritual-radiance-lit {
+    animation: ritualInnerRadianceBreath 6s ease-in-out infinite;
+  }
+
+  .ritual-blossom-lit {
+    animation: ritualBlossomGlow 6s ease-in-out infinite;
+  }
+
+  .ritual-petal-sway-outer-left,
+  .ritual-petal-sway-outer-right,
+  .ritual-petal-sway-mid-left,
+  .ritual-petal-sway-mid-right {
+    transform-box: view-box;
+    transform-origin: 32px 50px;
+  }
+
+  .ritual-petal-sway-outer-left {
+    animation: ritualPetalSwayOuterLeft 7s ease-in-out infinite;
+  }
+
+  .ritual-petal-sway-outer-right {
+    animation: ritualPetalSwayOuterRight 7s ease-in-out infinite;
+  }
+
+  .ritual-petal-sway-mid-left {
+    animation: ritualPetalSwayMidLeft 7s ease-in-out -1.4s infinite;
+  }
+
+  .ritual-petal-sway-mid-right {
+    animation: ritualPetalSwayMidRight 7s ease-in-out -1.4s infinite;
+  }
+
+  .ritual-mote {
+    transform-box: view-box;
+  }
+
+  .ritual-mote--1 {
+    animation: ritualMoteDriftA 5.2s ease-in-out 0s infinite;
+  }
+
+  .ritual-mote--2 {
+    animation: ritualMoteDriftB 4.6s ease-in-out -1.5s infinite;
+  }
+
+  .ritual-mote--3 {
+    animation: ritualMoteDriftC 6.4s ease-in-out -3.1s infinite;
+  }
+
+  .ritual-mote--4 {
+    animation: ritualMoteDriftD 5.8s ease-in-out -4.2s infinite;
+  }
+}

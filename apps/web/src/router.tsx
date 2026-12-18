@@ -85,6 +85,10 @@ function getHashSnapshot(): string {
   return typeof window !== 'undefined' ? window.location.hash : '';
 }
 
+function getSearchSnapshot(): string {
+  return typeof window !== 'undefined' ? window.location.search : '';
+}
+
 export function useAppRoute(): AppRoute {
   const pathname = useSyncExternalStore(subscribeToLocation, getPathnameSnapshot, () => '/');
   return matchAppRoute(pathname);
@@ -92,6 +96,10 @@ export function useAppRoute(): AppRoute {
 
 export function useLocationHash(): string {
   return useSyncExternalStore(subscribeToLocation, getHashSnapshot, () => '');
+}
+
+export function useLocationSearch(): string {
+  return useSyncExternalStore(subscribeToLocation, getSearchSnapshot, () => '');
 }
 
 export interface AppLinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> {

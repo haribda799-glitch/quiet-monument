@@ -13,6 +13,7 @@ export interface ArchivalDrawerProps {
   mediaUrls: Record<string, string>;
   deed: OwnershipDeedMetadata;
   relicId: string;
+  onDownloadEncryptedArchive?: () => void;
 }
 
 /**
@@ -28,6 +29,7 @@ export function ArchivalDrawer({
   mediaUrls,
   deed,
   relicId,
+  onDownloadEncryptedArchive,
 }: ArchivalDrawerProps) {
   const [techOpen, setTechOpen] = useState(false);
   const [icsSaved, setIcsSaved] = useState(false);
@@ -298,6 +300,17 @@ export function ArchivalDrawer({
                         {deed.mirrorUri || 'Not configured'}
                       </dd>
                     </div>
+                    {onDownloadEncryptedArchive !== undefined && (
+                      <div className="pt-gutter-sm border-t border-archival-rule">
+                        <button
+                          type="button"
+                          onClick={onDownloadEncryptedArchive}
+                          className="inline-flex items-center justify-center border border-light-outline hover:border-light-on-surface-variant rounded-full px-gutter-md py-gutter-xs font-label text-label-sm text-light-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage cursor-pointer"
+                        >
+                          Download Encrypted Archive (.relic.enc)
+                        </button>
+                      </div>
+                    )}
                   </dl>
                 )}
               </div>

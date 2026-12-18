@@ -218,6 +218,39 @@ describe('@quiet-monument/decoder', () => {
     controller.lockAndClearMemory();
   });
 
+  it('unlocks cleanly with a dot-and-newline formatted PDF key or a pasted Family Pass URL', async () => {
+    const { manifest, media } = buildCyrillicFixture();
+    const sealed = await sealRelic({ manifest, media });
+
+    const groups: string[] = [];
+    for (let i = 0; i < sealed.dekBase58.length; i += 4) {
+      groups.push(sealed.dekBase58.slice(i, i + 4));
+    }
+    const splitAt = Math.min(7, Math.max(1, groups.length - 1));
+    const pdfFormattedKey = `${groups.slice(0, splitAt).join(' . ')} .\n${groups.slice(splitAt).join(' . ')}`;
+
+    const registry = createFakeUrlRegistry();
+    const controller = new RecoveryController({
+      createObjectUrl: registry.createObjectUrl,
+      revokeObjectUrl: registry.revokeObjectUrl,
+    });
+
+    const sessionFromPdf = await controller.unlockFromBytes({
+      encryptedBytes: sealed.encrypted,
+      dekBase58: pdfFormattedKey,
+      expectedChecksum: sealed.contentHash,
+    });
+    expect(sessionFromPdf.manifest.core.full_name).toBe('Иван Петрович Соколов');
+
+    const sessionFromUrl = await controller.unlockFromBytes({
+      encryptedBytes: sealed.encrypted,
+      dekBase58: `  https://example.org/r/1#k=${sealed.dekBase58}  `,
+    });
+    expect(sessionFromUrl.manifest.core.full_name).toBe('Иван Петрович Соколов');
+
+    controller.lockAndClearMemory();
+  });
+
   it('reads DEK strictly from URL hash fragment (#k=...) and formats errors without crypto jargon', () => {
     const { base58 } = generateDek();
 

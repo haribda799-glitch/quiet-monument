@@ -8,6 +8,7 @@ import {
   RelicCryptoError,
   UnsafePathError,
   UnsupportedCipherSuiteError,
+  normalizeRecoveryKeyInput,
   openRelic,
   packDraftArchive,
   parseDekFromFragment,
@@ -283,8 +284,8 @@ export class RecoveryController {
       );
     }
 
-    const trimmedKey = input.dekBase58.trim();
-    if (trimmedKey.length === 0) {
+    const normalizedKey = normalizeRecoveryKeyInput(input.dekBase58);
+    if (normalizedKey.length === 0) {
       throw new DecoderUserError(
         'MISSING_KEY',
         'Please enter the Base58 Recovery Key to unlock this monument.',
@@ -297,7 +298,7 @@ export class RecoveryController {
 
     const { manifest, media } = await openRelic(
       input.encryptedBytes,
-      trimmedKey,
+      normalizedKey,
       normalizedChecksum,
     );
 

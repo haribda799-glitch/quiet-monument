@@ -20,6 +20,7 @@ import {
   encodeBase58,
   encryptContainer,
   generateDek,
+  normalizeRecoveryKeyInput,
   openRelic,
   packDraftArchive,
   parseDekFromFragment,
@@ -408,5 +409,49 @@ describe('@quiet-monument/crypto-core', () => {
 
     // Non-http(s) baseUrl rejected
     expect(() => buildFamilyPassUrl('javascript:alert(1)', 1, base58)).toThrow(InvalidUrlError);
+  });
+
+  it('normalizes printed/PDF Recovery Keys and #k= URLs without weakening decodeDek', () => {
+    // 1. Multi-line dot-separated PDF passport copy
+    const pdfCopy = 'AevS . gEad . jHat . Rbzc . T4EJ . KqCg . jLJK .\nPL18 . GecB . i1Vf . c1uE';
+    const normalizedPdfCopy = normalizeRecoveryKeyInput(pdfCopy);
+    expect(normalizedPdfCopy).toBe('AevSgEadjHatRbzcT4EJKqCgjLJKPL18GecBi1Vfc1uE');
+    expect(decodeDek(normalizedPdfCopy).byteLength).toBe(32);
+    expect(() => decodeDek(pdfCopy)).toThrow(Base58Error);
+
+    // 2. Middle-dot, bullet, hyphen, en/em-dash, and whitespace separators
+    const { raw, base58 } = generateDek();
+    const groups: string[] = [];
+    for (let i = 0; i < base58.length; i += 4) {
+      groups.push(base58.slice(i, i + 4));
+    }
+    const middleDotGrouped = `  ${groups.join(' · ')}  `;
+    expect(normalizeRecoveryKeyInput(middleDotGrouped)).toBe(base58);
+    expect(decodeDek(normalizeRecoveryKeyInput(middleDotGrouped))).toEqual(raw);
+
+    const hyphenBulletGrouped = `${groups.slice(0, 4).join('-')}\n${groups.slice(4, 7).join(' • ')}\t${groups.slice(7).join(' – ')} — `;
+    expect(normalizeRecoveryKeyInput(hyphenBulletGrouped)).toBe(base58);
+    expect(decodeDek(normalizeRecoveryKeyInput(hyphenBulletGrouped))).toEqual(raw);
+
+    // 3. Full Family Pass URL extraction (including surrounding whitespace and line-wrap)
+    const fullUrl = `  https://example.org/r/1#k=${base58}  `;
+    expect(normalizeRecoveryKeyInput(fullUrl)).toBe(base58);
+    expect(decodeDek(normalizeRecoveryKeyInput(fullUrl))).toEqual(raw);
+
+    const wrappedUrl = `https://example.org/r/1#k=${base58.slice(0, 12)}\n${base58.slice(12)}`;
+    expect(normalizeRecoveryKeyInput(wrappedUrl)).toBe(base58);
+
+    // Query parameter ?k= MUST NOT be extracted cleanly and MUST still fail decodeDek
+    const queryUrl = `https://example.org/r/1?k=${base58}`;
+    expect(() => decodeDek(normalizeRecoveryKeyInput(queryUrl))).toThrow(Base58Error);
+
+    // 4. Invalid Base58 characters (0, O, I, l) are NOT stripped and still fail decodeDek
+    const withInvalidChars = 'AevS . 0OIl . jHat';
+    expect(normalizeRecoveryKeyInput(withInvalidChars)).toBe('AevS0OIljHat');
+    expect(() => decodeDek(normalizeRecoveryKeyInput(withInvalidChars))).toThrow(Base58Error);
+
+    // 5. Empty or separator-only strings normalize to ''
+    expect(normalizeRecoveryKeyInput('')).toBe('');
+    expect(normalizeRecoveryKeyInput('  · - \n • ')).toBe('');
   });
 });

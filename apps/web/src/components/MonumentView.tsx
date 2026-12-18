@@ -11,6 +11,7 @@ export interface MonumentViewProps {
   mediaUrls: Record<string, string>;
   deed: OwnershipDeedMetadata;
   relicId: string;
+  onDownloadEncryptedArchive?: () => void;
 }
 
 function formatClock(totalSeconds: number): string {
@@ -25,7 +26,13 @@ function formatClock(totalSeconds: number): string {
  * Displays ONLY Portrait, ARCHIVE NO. XXX, Dates, Name, Note, optional Voice trigger,
  * isolated Hold-to-Remember ritual, and whisper-quiet bottom drawer links.
  */
-export function MonumentView({ manifest, mediaUrls, deed, relicId }: MonumentViewProps) {
+export function MonumentView({
+  manifest,
+  mediaUrls,
+  deed,
+  relicId,
+  onDownloadEncryptedArchive,
+}: MonumentViewProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<DrawerTabId>('stories');
   const [isPlaying, setIsPlaying] = useState(false);
@@ -249,6 +256,7 @@ export function MonumentView({ manifest, mediaUrls, deed, relicId }: MonumentVie
         mediaUrls={mediaUrls}
         deed={deed}
         relicId={relicId}
+        {...(onDownloadEncryptedArchive !== undefined ? { onDownloadEncryptedArchive } : {})}
       />
     </SunlitCanvas>
   );

@@ -1,0 +1,251 @@
+import {
+  buildFamilyPassUrl,
+  openRelic,
+  sealRelic,
+  type RelicManifest,
+} from '@quiet-monument/crypto-core';
+import type { OwnershipDeedMetadata } from '../data/exampleRelic.js';
+import {
+  RELIC_STATUS_REVOKED,
+  ZERO_ADDRESS,
+  defaultRegistryAdapter,
+  formatRelicStatusLabel,
+  validateOptionalSuccessorAddress,
+  type RelicRecord,
+  type RelicRegistryAdapter,
+} from './chain.js';
+import { draftToArchiveInput, saveDraft, type KeeperDraft } from './draftStore.js';
+import { defaultZeroGMirror, type ZeroGMirrorAdapter } from './storage0g.js';
+import { defaultArweaveStorage, type ArweaveStorageAdapter } from './storageArweave.js';
+
+export interface SealingAdapters {
+  arweave?: ArweaveStorageAdapter;
+  zerog?: ZeroGMirrorAdapter;
+  chain?: RelicRegistryAdapter;
+}
+
+export interface SealDraftResult {
+  relicId: number;
+  edition: number;
+  encrypted: Uint8Array;
+  contentHash: `0x${string}`;
+  dekBase58: string;
+  manifest: RelicManifest;
+  primaryUri: string;
+  mirrorUri: string;
+  mirrorStatus: 'mirrored' | 'pending';
+  mirrorError?: string;
+  familyPassUrl: string;
+  record: RelicRecord;
+  updatedDraft: KeeperDraft;
+}
+
+export interface OpenedNetworkRelic {
+  manifest: RelicManifest;
+  media: Record<string, Uint8Array>;
+  encrypted: Uint8Array;
+  record: RelicRecord;
+  deed: OwnershipDeedMetadata;
+  sourceUsed: 'arweave' | '0g';
+}
+
+/**
+ * Executes the full client-side zero-knowledge sealing pipeline:
+ * 1. Validate draft & optional Trusted Successor EVM address.
+ * 2. Pack & encrypt locally via `sealRelic` (`AES-256-GCM`).
+ * 3. Upload `.relic.enc` to mandatory primary Arweave storage.
+ * 4. Register / publish edition on `RelicRegistryAdapter`.
+ * 5. Trigger asynchronous 0G mirror (never blocks or throws if 0G fails).
+ */
+export async function sealDraftToRegistry(input: {
+  draft: KeeperDraft;
+  coGuardianInput: string;
+  origin: string;
+  adapters?: SealingAdapters;
+}): Promise<SealDraftResult> {
+  const arweave = input.adapters?.arweave ?? defaultArweaveStorage;
+  const zerog = input.adapters?.zerog ?? defaultZeroGMirror;
+  const chain = input.adapters?.chain ?? defaultRegistryAdapter;
+
+  const keeperAddress = await chain.getKeeperAddress();
+  const coGuardian = validateOptionalSuccessorAddress(input.coGuardianInput, keeperAddress);
+
+  const existingRelicId = input.draft.sealedMeta?.relicId;
+  let existingRecord: RelicRecord | null = null;
+  if (existingRelicId !== undefined) {
+    existingRecord = await chain.getRelic(existingRelicId);
+    if (existingRecord !== null && existingRecord.status !== 1) {
+      throw new Error(
+        `Archive No. ${existingRelicId} is finalized and can no longer receive new editions. Start a new monument to continue.`,
+      );
+    }
+  }
+
+  const targetEdition = existingRecord !== null ? existingRecord.edition + 1 : 1;
+  const { manifest: draftManifest, media } = draftToArchiveInput(input.draft, targetEdition);
+
+  const sealed = await sealRelic({
+    manifest: draftManifest,
+    media,
+  });
+
+  // Primary Arweave upload (mandatory)
+  const { uri: primaryUri } = await arweave.uploadEncryptedRelic(sealed.encrypted);
+
+  // On-chain / Sandbox Registry commit
+  let record: RelicRecord;
+  if (existingRecord !== null) {
+    record = await chain.publishEdition({
+      relicId: existingRecord.relicId,
+      newPrimaryUri: primaryUri,
+      newMirrorUri: '',
+      newContentHash: sealed.contentHash,
+    });
+  } else {
+    record = await chain.createRelic({
+      primaryUri,
+      mirrorUri: '',
+      contentHash: sealed.contentHash,
+      coGuardian,
+    });
+  }
+
+  // Independent asynchronous 0G mirror (never blocks primary sealing)
+  let mirrorUri = '';
+  let mirrorStatus: 'mirrored' | 'pending' = 'pending';
+  let mirrorError: string | undefined;
+
+  try {
+    const mirrorOutcome = await zerog.mirrorEncryptedRelic(sealed.encrypted);
+    if (mirrorOutcome.status === 'mirrored' && mirrorOutcome.uri !== null) {
+      mirrorUri = mirrorOutcome.uri;
+      mirrorStatus = 'mirrored';
+      try {
+        record = await chain.setMirrorUri(record.relicId, mirrorUri);
+      } catch {
+        // Mirror URI record update failure must not fail primary sealing.
+      }
+    } else {
+      mirrorError = mirrorOutcome.error;
+    }
+  } catch (err) {
+    mirrorStatus = 'pending';
+    mirrorError = err instanceof Error ? err.message : '0G mirror deferred.';
+  }
+
+  const sealedAtIso = new Date().toISOString();
+  const updatedDraft = await saveDraft({
+    ...input.draft,
+    sealedMeta: {
+      relicId: record.relicId,
+      edition: record.edition,
+      status: record.status === 2 ? 'SEALED' : 'ACTIVE',
+      primaryUri,
+      mirrorUri,
+      mirrorStatus,
+      contentHash: sealed.contentHash,
+      coGuardian: record.coGuardian,
+      sealedAtIso,
+    },
+  });
+
+  const familyPassUrl = buildFamilyPassUrl(input.origin, record.relicId, sealed.dekBase58);
+
+  return {
+    relicId: record.relicId,
+    edition: record.edition,
+    encrypted: sealed.encrypted,
+    contentHash: sealed.contentHash,
+    dekBase58: sealed.dekBase58,
+    manifest: sealed.manifest,
+    primaryUri,
+    mirrorUri,
+    mirrorStatus,
+    ...(mirrorError !== undefined ? { mirrorError } : {}),
+    familyPassUrl,
+    record,
+    updatedDraft,
+  };
+}
+
+/**
+ * Resolves a relic by numeric ID from the registry adapter, fetches `.relic.enc`
+ * from Arweave (falling back to 0G mirror on outage), verifies `contentHash`, and decrypts.
+ */
+export async function resolveAndOpenRelicById(input: {
+  relicId: string | number;
+  dekBase58: string;
+  adapters?: SealingAdapters;
+}): Promise<OpenedNetworkRelic> {
+  const arweave = input.adapters?.arweave ?? defaultArweaveStorage;
+  const zerog = input.adapters?.zerog ?? defaultZeroGMirror;
+  const chain = input.adapters?.chain ?? defaultRegistryAdapter;
+
+  const numericId =
+    typeof input.relicId === 'number'
+      ? input.relicId
+      : /^\d+$/.test(input.relicId.trim())
+        ? Number(input.relicId.trim())
+        : NaN;
+
+  if (!Number.isSafeInteger(numericId) || numericId < 1) {
+    throw new Error(`Archive "${input.relicId}" was not found in the registry.`);
+  }
+
+  const record = await chain.getRelic(numericId);
+  if (record === null) {
+    throw new Error(`Archive No. ${numericId} could not be found in this registry.`);
+  }
+  if (record.status === RELIC_STATUS_REVOKED) {
+    throw new Error(`Archive No. ${numericId} has been revoked by its Keeper.`);
+  }
+
+  let encryptedBytes: Uint8Array;
+  let sourceUsed: 'arweave' | '0g' = 'arweave';
+
+  try {
+    encryptedBytes = await arweave.fetchEncryptedRelic(record.primaryUri);
+  } catch (primaryErr) {
+    if (record.mirrorUri.trim().length === 0) {
+      throw primaryErr;
+    }
+    encryptedBytes = await zerog.fetchEncryptedRelic(record.mirrorUri);
+    sourceUsed = '0g';
+  }
+
+  const { manifest, media } = await openRelic(
+    encryptedBytes,
+    input.dekBase58,
+    record.contentHash,
+  );
+
+  const archiveNumber = String(record.relicId).padStart(3, '0');
+  const dualArchivingLabel =
+    record.mirrorUri.trim().length > 0
+      ? 'Dual Permanent Archiving Verified'
+      : 'Primary Permanent Archive Verified';
+
+  const keeperDisplay =
+    record.coGuardian !== ZERO_ADDRESS
+      ? `${record.keeper.slice(0, 6)}…${record.keeper.slice(-4)} (Successor designated)`
+      : `${record.keeper.slice(0, 6)}…${record.keeper.slice(-4)}`;
+
+  return {
+    manifest,
+    media,
+    encrypted: encryptedBytes,
+    record,
+    sourceUsed,
+    deed: {
+      archiveNumber,
+      keeperDisplay,
+      statusLabel: formatRelicStatusLabel(record.status),
+      dualArchivingLabel,
+      primaryUri: record.primaryUri,
+      mirrorUri: record.mirrorUri,
+      contentHash: record.contentHash,
+      registryRelicId: String(record.relicId),
+      networkLabel: chain.networkLabel,
+    },
+  };
+}

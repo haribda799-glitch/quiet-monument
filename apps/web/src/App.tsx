@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import {
   EXAMPLE_MEDIA_URLS,
   EXAMPLE_OWNERSHIP_DEED,
@@ -5,13 +6,27 @@ import {
 } from './data/exampleRelic.js';
 import { EntryCover } from './components/EntryCover.js';
 import { MonumentView } from './components/MonumentView.js';
-import {
-  NotFoundView,
-  SealPlaceholderView,
-  WorkspacePlaceholderView,
-} from './components/PlaceholderViews.js';
+import { NotFoundView } from './components/PlaceholderViews.js';
 import { RelicRouteView } from './components/RelicRouteView.js';
+import { SunlitCanvas } from './components/SunlitCanvas.js';
 import { useAppRoute } from './router.js';
+
+const KeeperWorkspace = lazy(() =>
+  import('./components/KeeperWorkspace.js').then((m) => ({ default: m.KeeperWorkspace })),
+);
+const SealingDesk = lazy(() =>
+  import('./components/SealingDesk.js').then((m) => ({ default: m.SealingDesk })),
+);
+
+function RouteLoading() {
+  return (
+    <SunlitCanvas className="items-center justify-center px-gutter-lg">
+      <p className="font-body text-body-md text-light-on-surface-variant">
+        Opening archival desk...
+      </p>
+    </SunlitCanvas>
+  );
+}
 
 export function App() {
   const route = useAppRoute();
@@ -31,9 +46,17 @@ export function App() {
     case 'relic':
       return <RelicRouteView relicId={route.relicId} />;
     case 'workspace':
-      return <WorkspacePlaceholderView />;
+      return (
+        <Suspense fallback={<RouteLoading />}>
+          <KeeperWorkspace />
+        </Suspense>
+      );
     case 'seal':
-      return <SealPlaceholderView />;
+      return (
+        <Suspense fallback={<RouteLoading />}>
+          <SealingDesk />
+        </Suspense>
+      );
     case 'not-found':
       return <NotFoundView />;
   }

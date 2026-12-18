@@ -245,3 +245,38 @@ export function parseDekFromFragment(hashFragment: string): string | null {
     return null;
   }
 }
+
+const RECOVERY_KEY_SEPARATORS_REGEX = /[\s.\u00b7\u2022\-\u2013\u2014]+/g;
+
+/**
+ * Normalizes user-pasted Recovery Key input (from a printed/PDF Family Relic Passport
+ * or a pasted Family Pass URL containing `#k=...`) into a clean Base58 candidate string
+ * ready for `decodeDek` / `openRelic`.
+ *
+ * Never strips invalid Base58 characters (`0`, `O`, `I`, `l`) and never extracts keys
+ * from `?k=` query parameters.
+ */
+export function normalizeRecoveryKeyInput(raw: string): string {
+  if (typeof raw !== 'string') {
+    return '';
+  }
+
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return '';
+  }
+
+  if (trimmed.includes('#')) {
+    const fromFragment = parseDekFromFragment(trimmed);
+    if (fromFragment !== null) {
+      return fromFragment;
+    }
+    const compact = trimmed.replace(/\s+/g, '');
+    const fromCompactFragment = parseDekFromFragment(compact);
+    if (fromCompactFragment !== null) {
+      return fromCompactFragment;
+    }
+  }
+
+  return trimmed.replace(RECOVERY_KEY_SEPARATORS_REGEX, '');
+}

@@ -1,0 +1,11 @@
+{
+  "network": "base-sepolia",
+  "chain_id": 84532,
+  "address": "0xBD1589A71e4262d6A8B8BB5d6bC202205117AE2e",
+  "tx_hash": "320d25837c985d840495a5c519adeb1879c824540cbe7cf884d103acff5d637e",
+  "block_number": 76533137,
+  "admin": "0x12123406582b09f364BF7fDb6FF83839bb661c0B",
+  "treasury": "0x12123406582b09f364BF7fDb6FF83839bb661c0B",
+  "mint_fee_wei": 0,
+  "vyper_version": "0.4.3"
+}

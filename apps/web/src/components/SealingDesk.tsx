@@ -1,15 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toArrayBuffer } from '@quiet-monument/crypto-core';
+import {
+  buildTxExplorerUrl,
+  formatShortAddress,
+  getActiveNetworkConfig,
+} from '../config/network.js';
 import { AppLink, useLocationSearch } from '../router.js';
-import { defaultRegistryAdapter, validateOptionalSuccessorAddress } from '../services/chain.js';
+import {
+  getActiveRegistryAdapter,
+  validateOptionalSuccessorAddress,
+} from '../services/chain.js';
 import { downloadBytes } from '../services/download.js';
 import { getDraft, listDrafts, type KeeperDraft } from '../services/draftStore.js';
+import {
+  formatKeeperProviderError,
+  useKeeperSession,
+} from '../services/keeperAccount.js';
 import {
   buildQrMatrix,
   formatRecoveryKeyGroups,
   maskRecoveryKey,
 } from '../services/passportFormat.js';
-import { sealDraftToRegistry, type SealDraftResult } from '../services/sealingService.js';
+import {
+  sealDraftToRegistry,
+  type SealDraftResult,
+  type SealingProgressStep,
+} from '../services/sealingService.js';
 import { defaultZeroGMirror } from '../services/storage0g.js';
 import { defaultArweaveStorage } from '../services/storageArweave.js';
 import { SunlitCanvas } from './SunlitCanvas.js';
@@ -26,11 +42,18 @@ export function SealingDesk() {
     return params.get('draft');
   }, [search]);
 
+  const registry = useMemo(() => getActiveRegistryAdapter(), []);
+  const networkConfig = useMemo(() => getActiveNetworkConfig(), []);
+  const session = useKeeperSession();
+
   const [draft, setDraft] = useState<KeeperDraft | null>(null);
   const [loading, setLoading] = useState(true);
   const [successorInput, setSuccessorInput] = useState('');
   const [sealingError, setSealingError] = useState<string | null>(null);
   const [isSealing, setIsSealing] = useState(false);
+  const [sealingStep, setSealingStep] = useState<SealingProgressStep | null>(null);
+  const [isSwitchingChain, setIsSwitchingChain] = useState(false);
+  const [copiedAddress, setCopiedAddress] = useState(false);
   const [sealedResult, setSealedResult] = useState<SealDraftResult | null>(null);
   const [revealKey, setRevealKey] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -90,31 +113,90 @@ export function SealingDesk() {
     return buildQrMatrix(sealedResult.familyPassUrl);
   }, [sealedResult]);
 
+  const handleCopyKeeperAddress = async () => {
+    if (session.activeAddress === null) return;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard !== undefined) {
+        await navigator.clipboard.writeText(session.activeAddress);
+      }
+      setCopiedAddress(true);
+      setTimeout(() => setCopiedAddress(false), 1800);
+    } catch {
+      setCopiedAddress(true);
+      setTimeout(() => setCopiedAddress(false), 1800);
+    }
+  };
+
+  const handleSwitchToBaseSepolia = async () => {
+    if (isSwitchingChain) return;
+    setSealingError(null);
+    setIsSwitchingChain(true);
+    try {
+      await session.switchToBaseSepolia();
+    } catch (err) {
+      setSealingError(formatKeeperProviderError(err));
+    } finally {
+      setIsSwitchingChain(false);
+    }
+  };
+
   const handleIssueDeed = async () => {
     if (draft === null || isSealing) return;
+    if (!registry.isSandbox) {
+      if (session.authProvider === 'missing-config') {
+        setSealingError(
+          'Set VITE_PRIVY_APP_ID in apps/web/.env to sign in and issue an Ownership Deed.',
+        );
+        return;
+      }
+      if (!session.ready || !session.authenticated || session.activeAddress === null) {
+        setSealingError('Please sign in as Keeper before issuing an Ownership Deed.');
+        return;
+      }
+    }
+
     setSealingError(null);
     setIsSealing(true);
+    setSealingStep('encrypting');
     try {
-      validateOptionalSuccessorAddress(
-        successorInput,
-        await defaultRegistryAdapter.getKeeperAddress(),
-      );
+      let signer:
+        | {
+            account: `0x${string}`;
+            provider: Awaited<ReturnType<typeof session.getEip1193Provider>>;
+          }
+        | undefined;
+
+      if (!registry.isSandbox && session.activeAddress !== null) {
+        if (!session.isOnTargetChain) {
+          setSealingStep('awaiting-signature');
+          await session.switchToBaseSepolia();
+        }
+        const provider = await session.getEip1193Provider();
+        signer = { account: session.activeAddress, provider };
+        validateOptionalSuccessorAddress(successorInput, session.activeAddress);
+      } else {
+        validateOptionalSuccessorAddress(successorInput, await registry.getKeeperAddress());
+      }
+
+      setSealingStep('encrypting');
       const origin =
         typeof window !== 'undefined' ? window.location.origin : 'https://quietmonument.app';
       const result = await sealDraftToRegistry({
         draft,
         coGuardianInput: successorInput,
         origin,
+        adapters: { chain: registry },
+        ...(signer !== undefined ? { signer } : {}),
+        onProgress: (step) => setSealingStep(step),
       });
       setSealedResult(result);
       setDraft(result.updatedDraft);
       setRevealKey(false);
     } catch (err) {
-      setSealingError(
-        err instanceof Error ? err.message : 'Unable to seal this monument right now.',
-      );
+      setSealingError(formatKeeperProviderError(err));
     } finally {
       setIsSealing(false);
+      setSealingStep(null);
     }
   };
 
@@ -137,7 +219,7 @@ export function SealingDesk() {
         contentHash: sealedResult.contentHash,
         primaryUri: sealedResult.primaryUri,
         mirrorUri: sealedResult.mirrorUri,
-        networkLabel: defaultRegistryAdapter.networkLabel,
+        networkLabel: registry.networkLabel,
       });
       downloadBytes(
         pdfBytes,
@@ -212,6 +294,27 @@ export function SealingDesk() {
         ? `ARCHIVE NO. ${String(draft.sealedMeta.relicId).padStart(3, '0')} · EDITION ${nextEdition}`
         : `NEW MONUMENT · EDITION ${nextEdition}`;
 
+  const canIssueDeed =
+    !isSealing &&
+    (registry.isSandbox ||
+      (session.ready &&
+        session.authProvider === 'privy' &&
+        session.authenticated &&
+        session.activeAddress !== null));
+
+  const sealingButtonLabel = (() => {
+    if (!isSealing) {
+      return 'Issue Ownership Deed';
+    }
+    if (sealingStep === 'encrypting') {
+      return 'Encrypting on your device...';
+    }
+    if (sealingStep === 'confirming-deed') {
+      return 'Confirming Deed on Base Sepolia...';
+    }
+    return registry.isSandbox ? 'Sealing Monument...' : 'Waiting for Keeper confirmation...';
+  })();
+
   const summaryParts: string[] = ['COVER'];
   if (draft?.voice !== null && draft?.voice !== undefined) summaryParts.push('VOICE');
   if (draft !== null && draft.stories.length > 0) {
@@ -243,11 +346,9 @@ export function SealingDesk() {
         </AppLink>
 
         <div className="flex items-center gap-gutter-sm">
-          {defaultRegistryAdapter.isSandbox && (
-            <span className="px-1.5 py-0.5 border border-archival-rule bg-archival-sheet rounded-sm font-label text-[10px] tracking-[0.12em] uppercase text-light-on-surface-variant">
-              LOCAL SANDBOX
-            </span>
-          )}
+          <span className="px-1.5 py-0.5 border border-archival-rule bg-archival-sheet rounded-sm font-label text-[10px] tracking-[0.12em] uppercase text-light-on-surface-variant">
+            {registry.isSandbox ? 'LOCAL SANDBOX' : 'BASE SEPOLIA · LOCAL STORAGE'}
+          </span>
           <span className="font-label text-label-sm uppercase text-light-on-surface-variant">
             {headerArchiveLabel}
           </span>
@@ -405,6 +506,125 @@ export function SealingDesk() {
               </div>
             )}
 
+            {/* Keeper Account Strip (live Base Sepolia registry mode) */}
+            {!registry.isSandbox && (
+              <section
+                aria-label="Keeper account status"
+                className="bg-archival-sheet border border-archival-rule rounded-sm px-gutter-lg py-gutter-md flex flex-col gap-gutter-sm"
+              >
+                {session.authProvider === 'missing-config' ? (
+                  <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
+                    Keeper sign-in requires <code className="font-label">VITE_PRIVY_APP_ID</code>{' '}
+                    to be set in <code className="font-label">apps/web/.env</code> before issuing an
+                    Ownership Deed on Base Sepolia.
+                  </p>
+                ) : !session.ready ? (
+                  <p className="font-body text-body-md text-light-on-surface-variant">
+                    Checking Keeper session...
+                  </p>
+                ) : !session.authenticated || session.activeAddress === null ? (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+                    <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
+                      Sign in as Keeper to record this Ownership Deed under your family account on
+                      Base Sepolia.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => session.signIn()}
+                      className="shrink-0 inline-flex items-center justify-center border border-light-outline hover:border-light-on-surface-variant rounded-full px-gutter-md py-gutter-xs font-label text-label-lg text-light-on-surface transition-colors cursor-pointer"
+                    >
+                      Sign in as Keeper
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm">
+                      <div className="flex flex-wrap items-center gap-gutter-xs">
+                        <span className="font-label text-label-sm uppercase text-light-on-surface tabular-nums">
+                          Keeper · {formatShortAddress(session.activeAddress)}
+                        </span>
+                        <span className="text-light-on-surface-variant" aria-hidden="true">
+                          ·
+                        </span>
+                        <span className="font-label text-[10px] uppercase tracking-[0.1em] text-light-on-surface-variant">
+                          {session.activeWalletType === 'embedded'
+                            ? 'Embedded Account'
+                            : 'External Account'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyKeeperAddress()}
+                          className="ml-1 font-label text-[10px] uppercase tracking-[0.1em] text-light-on-surface-variant hover:text-light-on-surface underline underline-offset-2 cursor-pointer"
+                        >
+                          {copiedAddress ? 'Copied' : 'Copy Address'}
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-gutter-md">
+                        <button
+                          type="button"
+                          onClick={() => session.connectExternalWallet()}
+                          className="font-body text-body-md text-light-on-surface-variant hover:text-light-on-surface underline underline-offset-4 cursor-pointer"
+                        >
+                          Use External Account
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void session.signOut()}
+                          className="font-body text-body-md text-light-on-surface-variant hover:text-light-on-surface underline underline-offset-4 cursor-pointer"
+                        >
+                          Sign Out
+                        </button>
+                      </div>
+                    </div>
+
+                    {session.wallets.length > 1 && (
+                      <div className="border-t border-archival-rule pt-gutter-sm flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm">
+                        <label
+                          htmlFor="signing-account-select"
+                          className="font-label text-label-sm uppercase text-light-on-surface-variant"
+                        >
+                          Signing Account
+                        </label>
+                        <select
+                          id="signing-account-select"
+                          value={session.activeAddress}
+                          onChange={(e) => session.selectWallet(e.target.value as `0x${string}`)}
+                          className="bg-light-surface border border-archival-rule rounded-sm px-gutter-sm py-1.5 font-label text-label-sm text-light-on-surface focus:outline-none focus:ring-1 focus:ring-sage"
+                        >
+                          {session.wallets.map((w) => (
+                            <option key={w.address} value={w.address}>
+                              {formatShortAddress(w.address)} ·{' '}
+                              {w.walletType === 'embedded'
+                                ? 'Embedded Account'
+                                : 'External Account'}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    {!session.isOnTargetChain && (
+                      <div className="border-t border-archival-rule pt-gutter-sm flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+                        <p className="font-body text-[14px] text-light-on-surface-variant text-pretty">
+                          Your active account is on a different network. Switch to Base Sepolia now,
+                          or continue and we will prompt you automatically.
+                        </p>
+                        <button
+                          type="button"
+                          disabled={isSwitchingChain}
+                          onClick={() => void handleSwitchToBaseSepolia()}
+                          className="shrink-0 inline-flex items-center justify-center border border-light-outline hover:border-light-on-surface-variant disabled:opacity-55 rounded-full px-gutter-md py-gutter-xs font-label text-label-sm text-light-on-surface transition-colors cursor-pointer"
+                        >
+                          {isSwitchingChain ? 'Switching...' : 'Switch to Base Sepolia'}
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
+            )}
+
             {/* 4. Ownership Action Block */}
             <section
               aria-label="Issue ownership deed"
@@ -415,13 +635,11 @@ export function SealingDesk() {
               </p>
               <button
                 type="button"
-                disabled={isSealing}
+                disabled={!canIssueDeed}
                 onClick={() => void handleIssueDeed()}
-                className="shrink-0 inline-flex items-center justify-center bg-light-on-surface text-light-on-primary hover:bg-light-on-surface/90 disabled:opacity-55 rounded-full px-gutter-lg py-gutter-sm transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage cursor-pointer"
+                className="shrink-0 inline-flex items-center justify-center bg-light-on-surface text-light-on-primary hover:bg-light-on-surface/90 disabled:opacity-45 disabled:cursor-not-allowed enabled:cursor-pointer rounded-full px-gutter-lg py-gutter-sm transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
               >
-                <span className="font-label text-label-lg">
-                  {isSealing ? 'Sealing Monument...' : 'Issue Ownership Deed'}
-                </span>
+                <span className="font-label text-label-lg">{sealingButtonLabel}</span>
               </button>
             </section>
 
@@ -454,6 +672,16 @@ export function SealingDesk() {
                         ? 'Encrypted archive stored across two independent permanent networks.'
                         : 'Primary permanent archive stored. Secondary mirror pending asynchronous completion.'}
                     </p>
+                    {sealedResult.txHash !== undefined && (
+                      <a
+                        href={buildTxExplorerUrl(sealedResult.txHash, networkConfig.explorerBaseUrl)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="self-start font-label text-label-sm text-light-on-surface-variant hover:text-light-on-surface underline underline-offset-4 transition-colors"
+                      >
+                        View Registry Transaction ↗
+                      </a>
+                    )}
                   </div>
 
                   {/* Printable A4 Family Relic Passport Preview Card */}
@@ -643,6 +871,19 @@ export function SealingDesk() {
                         ? 'Preparing Archive...'
                         : 'Download Encrypted Archive (.relic.enc)'}
                     </button>
+                    {draft.sealedMeta.txHash !== undefined && (
+                      <a
+                        href={buildTxExplorerUrl(
+                          draft.sealedMeta.txHash,
+                          networkConfig.explorerBaseUrl,
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-label text-label-sm text-light-on-surface-variant hover:text-light-on-surface underline underline-offset-4 transition-colors"
+                      >
+                        View Registry Transaction ↗
+                      </a>
+                    )}
                   </div>
                 </section>
               </>

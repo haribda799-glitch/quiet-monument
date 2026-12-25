@@ -41,6 +41,7 @@ export interface DraftSealedMeta {
   contentHash: `0x${string}`;
   coGuardian: `0x${string}`;
   sealedAtIso: string;
+  txHash?: `0x${string}`;
 }
 
 export interface KeeperDraft {

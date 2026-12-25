@@ -11,6 +11,11 @@ import { RelicRouteView } from './components/RelicRouteView.js';
 import { SunlitCanvas } from './components/SunlitCanvas.js';
 import { useAppRoute } from './router.js';
 
+const KeeperAuthProvider = lazy(() =>
+  import('./components/KeeperAuthProvider.js').then((m) => ({
+    default: m.KeeperAuthProvider,
+  })),
+);
 const KeeperWorkspace = lazy(() =>
   import('./components/KeeperWorkspace.js').then((m) => ({ default: m.KeeperWorkspace })),
 );
@@ -48,13 +53,17 @@ export function App() {
     case 'workspace':
       return (
         <Suspense fallback={<RouteLoading />}>
-          <KeeperWorkspace />
+          <KeeperAuthProvider>
+            <KeeperWorkspace />
+          </KeeperAuthProvider>
         </Suspense>
       );
     case 'seal':
       return (
         <Suspense fallback={<RouteLoading />}>
-          <SealingDesk />
+          <KeeperAuthProvider>
+            <SealingDesk />
+          </KeeperAuthProvider>
         </Suspense>
       );
     case 'not-found':

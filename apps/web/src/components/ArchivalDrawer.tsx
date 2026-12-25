@@ -273,7 +273,25 @@ export function ArchivalDrawer({
                         BASE REGISTRY ID
                       </dt>
                       <dd className="font-label text-label-lg text-light-on-surface break-all">
-                        #{deed.registryRelicId} ({deed.networkLabel})
+                        {deed.registryAddress !== undefined && deed.registryExplorerUrl !== undefined ? (
+                          <>
+                            #{deed.registryRelicId}{' '}
+                            <span className="text-light-on-surface-variant">·</span>{' '}
+                            <a
+                              href={deed.registryExplorerUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="underline underline-offset-4 hover:text-light-primary transition-colors"
+                            >
+                              Base Sepolia · {deed.registryAddress.slice(0, 6)}…
+                              {deed.registryAddress.slice(-4)} ↗
+                            </a>
+                          </>
+                        ) : (
+                          <>
+                            #{deed.registryRelicId} ({deed.networkLabel})
+                          </>
+                        )}
                       </dd>
                     </div>
                     <div>

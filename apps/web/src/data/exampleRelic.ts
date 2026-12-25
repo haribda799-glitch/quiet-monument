@@ -10,6 +10,8 @@ export interface OwnershipDeedMetadata {
   contentHash: `0x${string}`;
   registryRelicId: string;
   networkLabel: string;
+  registryAddress?: `0x${string}`;
+  registryExplorerUrl?: string;
 }
 
 function encodeSvgDataUrl(svg: string): string {

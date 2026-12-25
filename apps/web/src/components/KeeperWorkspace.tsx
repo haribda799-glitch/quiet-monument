@@ -13,8 +13,21 @@ import {
   validateMmDd,
   type RelicManifest,
 } from '@quiet-monument/crypto-core';
+import {
+  buildAddressExplorerUrl,
+  formatShortAddress,
+  getActiveNetworkConfig,
+} from '../config/network.js';
 import { AppLink, navigateTo, useLocationSearch } from '../router.js';
-import { defaultRegistryAdapter } from '../services/chain.js';
+import {
+  formatRelicStatusLabel,
+  getActiveRegistryAdapter,
+  type RelicRecord,
+} from '../services/chain.js';
+import {
+  formatKeeperProviderError,
+  useKeeperSession,
+} from '../services/keeperAccount.js';
 import {
   createClientId,
   createEmptyDraft,
@@ -97,8 +110,16 @@ export function KeeperWorkspace() {
     return params.get('draft');
   }, [search]);
 
+  const registry = useMemo(() => getActiveRegistryAdapter(), []);
+  const networkConfig = useMemo(() => getActiveNetworkConfig(), []);
+  const session = useKeeperSession();
+
   const [shelf, setShelf] = useState<KeeperDraft[]>([]);
   const [activeDraft, setActiveDraft] = useState<KeeperDraft | null>(null);
+  const [isSwitchingChain, setIsSwitchingChain] = useState(false);
+  const [copiedAddress, setCopiedAddress] = useState(false);
+  const [onChainRelics, setOnChainRelics] = useState<RelicRecord[]>([]);
+  const [selectedRemoteRelic, setSelectedRemoteRelic] = useState<RelicRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeSection, setActiveSection] = useState<EditorSection>('cover');
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -159,6 +180,72 @@ export function KeeperWorkspace() {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (registry.isSandbox || !session.authenticated || session.activeAddress === null) {
+      setOnChainRelics([]);
+      setSelectedRemoteRelic(null);
+      return;
+    }
+    const targetAddress = session.activeAddress;
+    let cancelled = false;
+    (async () => {
+      try {
+        const ids = await registry.getKeeperRelics(targetAddress);
+        const records = await Promise.all(ids.map((id) => registry.getRelic(id)));
+        if (!cancelled) {
+          setOnChainRelics(records.filter((r): r is RelicRecord => r !== null));
+        }
+      } catch {
+        if (!cancelled) {
+          setOnChainRelics([]);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [registry, session.authenticated, session.activeAddress]);
+
+  const remoteOnlyRelics = useMemo(() => {
+    if (registry.isSandbox || onChainRelics.length === 0) {
+      return [];
+    }
+    const localIds = new Set<number>();
+    for (const item of shelf) {
+      if (item.sealedMeta !== undefined) {
+        localIds.add(item.sealedMeta.relicId);
+      }
+    }
+    return onChainRelics.filter((r) => !localIds.has(r.relicId));
+  }, [registry.isSandbox, onChainRelics, shelf]);
+
+  const handleCopyKeeperAddress = async () => {
+    if (session.activeAddress === null) return;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard !== undefined) {
+        await navigator.clipboard.writeText(session.activeAddress);
+      }
+      setCopiedAddress(true);
+      setTimeout(() => setCopiedAddress(false), 1800);
+    } catch {
+      setCopiedAddress(true);
+      setTimeout(() => setCopiedAddress(false), 1800);
+    }
+  };
+
+  const handleSwitchToBaseSepolia = async () => {
+    if (isSwitchingChain) return;
+    setErrorBanner(null);
+    setIsSwitchingChain(true);
+    try {
+      await session.switchToBaseSepolia();
+    } catch (err) {
+      setErrorBanner(formatKeeperProviderError(err));
+    } finally {
+      setIsSwitchingChain(false);
+    }
+  };
 
   const persistDraftImmediate = useCallback(async (nextDraft: KeeperDraft): Promise<KeeperDraft> => {
     if (saveTimerRef.current !== null) {
@@ -252,6 +339,7 @@ export function KeeperWorkspace() {
   const handleNewMonument = async () => {
     setErrorBanner(null);
     setStatusNotice(null);
+    setSelectedRemoteRelic(null);
     const created = await saveDraft(createEmptyDraft());
     const refreshed = await listDrafts();
     setShelf(refreshed);
@@ -263,6 +351,7 @@ export function KeeperWorkspace() {
   const handleSelectShelfItem = async (draftId: string) => {
     setErrorBanner(null);
     setStatusNotice(null);
+    setSelectedRemoteRelic(null);
     const loaded = await getDraft(draftId);
     if (loaded !== null) {
       setActiveDraft(loaded);
@@ -524,7 +613,16 @@ export function KeeperWorkspace() {
             mirrorUri: activeDraft.sealedMeta?.mirrorUri ?? '',
             contentHash: activeDraft.sealedMeta?.contentHash ?? (`0x${'0'.repeat(64)}` as const),
             registryRelicId: activeDraft.sealedMeta ? String(activeDraft.sealedMeta.relicId) : 'Draft',
-            networkLabel: defaultRegistryAdapter.networkLabel,
+            networkLabel: registry.networkLabel,
+            ...(registry.registryAddress !== null
+              ? {
+                  registryAddress: registry.registryAddress,
+                  registryExplorerUrl: buildAddressExplorerUrl(
+                    registry.registryAddress,
+                    networkConfig.explorerBaseUrl,
+                  ),
+                }
+              : {}),
           }}
           relicId={`preview-${activeDraft.id}`}
         />
@@ -563,21 +661,106 @@ export function KeeperWorkspace() {
           <span aria-hidden="true" className="font-label text-label-sm">
             ·
           </span>
-          <span className="font-label text-label-sm">Family Shelf ({shelf.length})</span>
+          <span className="font-label text-label-sm">
+            Family Shelf ({shelf.length + remoteOnlyRelics.length})
+          </span>
           <span aria-hidden="true" className="font-label text-label-sm">
             /
           </span>
           <span className="font-label text-label-sm text-light-on-surface">
-            {activeNameLabel} · {activeStageLabel}
+            {selectedRemoteRelic !== null
+              ? `Archive #${String(selectedRemoteRelic.relicId).padStart(3, '0')} · On-Chain Record`
+              : `${activeNameLabel} · ${activeStageLabel}`}
           </span>
-          {defaultRegistryAdapter.isSandbox && (
-            <span className="ml-gutter-xs px-1.5 py-0.5 border border-archival-rule bg-archival-sheet rounded-sm font-label text-[10px] tracking-[0.12em] uppercase text-light-on-surface-variant">
-              LOCAL SANDBOX
-            </span>
-          )}
+          <span className="ml-gutter-xs px-1.5 py-0.5 border border-archival-rule bg-archival-sheet rounded-sm font-label text-[10px] tracking-[0.12em] uppercase text-light-on-surface-variant">
+            {registry.isSandbox ? 'LOCAL SANDBOX' : 'BASE SEPOLIA · LOCAL STORAGE'}
+          </span>
         </nav>
 
         <div className="flex flex-wrap items-center gap-gutter-md">
+          {!registry.isSandbox && session.authProvider === 'privy' && (
+            <div className="flex flex-wrap items-center gap-gutter-sm">
+              {!session.ready ? (
+                <span className="font-label text-label-sm text-light-on-surface-variant">
+                  Loading...
+                </span>
+              ) : !session.authenticated || session.activeAddress === null ? (
+                <button
+                  type="button"
+                  onClick={() => session.signIn()}
+                  className="font-label text-label-sm text-light-on-surface-variant hover:text-light-on-surface underline underline-offset-4 transition-colors cursor-pointer"
+                >
+                  Sign in as Keeper
+                </button>
+              ) : (
+                <>
+                  <div className="inline-flex items-center gap-gutter-xs bg-archival-sheet border border-archival-rule rounded-full px-gutter-md py-1">
+                    <span className="font-label text-label-sm text-light-on-surface tabular-nums">
+                      {formatShortAddress(session.activeAddress)}
+                    </span>
+                    <span className="text-light-on-surface-variant" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="font-label text-[10px] uppercase tracking-[0.08em] text-light-on-surface-variant">
+                      {session.activeWalletType === 'embedded'
+                        ? 'Embedded Account'
+                        : 'External Account'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyKeeperAddress()}
+                      className="ml-1 font-label text-[10px] uppercase tracking-[0.08em] text-light-on-surface-variant hover:text-light-on-surface underline underline-offset-2 cursor-pointer"
+                    >
+                      {copiedAddress ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+
+                  {session.wallets.length > 1 && (
+                    <select
+                      aria-label="Active signing account"
+                      value={session.activeAddress}
+                      onChange={(e) => session.selectWallet(e.target.value as `0x${string}`)}
+                      className="bg-archival-sheet border border-archival-rule rounded-sm px-2 py-1 font-label text-[11px] text-light-on-surface focus:outline-none focus:ring-1 focus:ring-sage"
+                    >
+                      {session.wallets.map((w) => (
+                        <option key={w.address} value={w.address}>
+                          {formatShortAddress(w.address)} ·{' '}
+                          {w.walletType === 'embedded' ? 'Embedded' : 'External'}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                  {!session.isOnTargetChain && (
+                    <button
+                      type="button"
+                      disabled={isSwitchingChain}
+                      onClick={() => void handleSwitchToBaseSepolia()}
+                      className="font-label text-label-sm text-amber-text hover:text-light-on-surface underline underline-offset-4 transition-colors cursor-pointer"
+                    >
+                      {isSwitchingChain ? 'Switching...' : 'Switch to Base Sepolia'}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => session.connectExternalWallet()}
+                    className="font-body text-body-md text-light-on-surface-variant hover:text-light-on-surface transition-colors cursor-pointer"
+                  >
+                    Use External Account
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void session.signOut()}
+                    className="font-body text-body-md text-light-on-surface-variant hover:text-light-on-surface transition-colors cursor-pointer"
+                  >
+                    Sign Out
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           <input
             ref={importInputRef}
             type="file"
@@ -633,7 +816,7 @@ export function KeeperWorkspace() {
             </p>
             <ul className="flex flex-col gap-gutter-xs">
               {shelf.map((item) => {
-                const isSelected = activeDraft?.id === item.id;
+                const isSelected = selectedRemoteRelic === null && activeDraft?.id === item.id;
                 const label = item.fullName.trim().length > 0 ? item.fullName.trim() : 'Untitled Monument';
                 const stage =
                   item.sealedMeta !== undefined
@@ -662,6 +845,25 @@ export function KeeperWorkspace() {
                         ×
                       </button>
                     )}
+                  </li>
+                );
+              })}
+              {remoteOnlyRelics.map((remote) => {
+                const isSelected = selectedRemoteRelic?.relicId === remote.relicId;
+                const padded = String(remote.relicId).padStart(3, '0');
+                return (
+                  <li key={`remote-${remote.relicId}`} className="flex items-center gap-gutter-xs">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedRemoteRelic(remote)}
+                      className={`flex-1 text-left px-gutter-sm py-gutter-xs rounded-sm font-body text-body-md transition-colors cursor-pointer truncate ${
+                        isSelected
+                          ? 'bg-light-surface-container text-light-on-surface'
+                          : 'text-light-on-surface-variant hover:text-light-on-surface'
+                      }`}
+                    >
+                      Archive #{padded} · On-Chain Record (Ed. {remote.edition})
+                    </button>
                   </li>
                 );
               })}
@@ -746,6 +948,17 @@ export function KeeperWorkspace() {
 
         {/* 3. MAIN RIGHT FORM AREA (max-width 640px) */}
         <main className="w-full max-w-2xl flex flex-col">
+          {!registry.isSandbox && session.authProvider === 'missing-config' && (
+            <div
+              role="status"
+              className="mb-gutter-lg px-gutter-md py-gutter-sm bg-archival-sheet border border-archival-rule rounded-sm font-body text-[14px] text-light-on-surface-variant text-pretty"
+            >
+              Keeper sign-in requires <code className="font-label">VITE_PRIVY_APP_ID</code> in{' '}
+              <code className="font-label">apps/web/.env</code>. Local draft editing and archive
+              backups remain available.
+            </div>
+          )}
+
           {errorBanner !== null && (
             <div
               role="alert"
@@ -755,11 +968,89 @@ export function KeeperWorkspace() {
             </div>
           )}
 
-          {loading || activeDraft === null ? (
+          {loading || (activeDraft === null && selectedRemoteRelic === null) ? (
             <p className="font-body text-body-md text-light-on-surface-variant">
               Opening Family Shelf...
             </p>
-          ) : (
+          ) : selectedRemoteRelic !== null ? (
+            <section
+              aria-label="On-chain archive record"
+              className="bg-archival-sheet border border-archival-rule rounded-sm p-gutter-lg flex flex-col gap-gutter-md"
+            >
+              <div className="flex flex-col gap-gutter-xs">
+                <span className="font-label text-label-sm uppercase text-amber-text">
+                  ON-CHAIN REGISTRY RECORD · {formatRelicStatusLabel(selectedRemoteRelic.status).toUpperCase()}
+                </span>
+                <h1 className="font-display text-display-lg-mobile text-light-on-surface">
+                  Archive #{String(selectedRemoteRelic.relicId).padStart(3, '0')} · Edition{' '}
+                  {selectedRemoteRelic.edition}
+                </h1>
+                <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
+                  This Ownership Deed is recorded under your Keeper account on Base Sepolia, while
+                  its local draft files are not stored in this browser yet. Import a saved{' '}
+                  <code className="font-label">.relic-draft.zip</code> backup to edit and publish
+                  future editions here.
+                </p>
+              </div>
+
+              <dl className="border-t border-archival-rule pt-gutter-md flex flex-col gap-gutter-sm">
+                <div>
+                  <dt className="font-label text-label-sm uppercase text-light-on-surface-variant">
+                    PRIMARY ARCHIVE POINTER
+                  </dt>
+                  <dd className="font-label text-label-lg text-light-on-surface break-all">
+                    {selectedRemoteRelic.primaryUri}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-label text-label-sm uppercase text-light-on-surface-variant">
+                    MIRROR ARCHIVE POINTER
+                  </dt>
+                  <dd className="font-label text-label-lg text-light-on-surface break-all">
+                    {selectedRemoteRelic.mirrorUri || 'Pending mirror'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-label text-label-sm uppercase text-light-on-surface-variant">
+                    REGISTRY RECORD
+                  </dt>
+                  <dd className="font-label text-label-lg text-light-on-surface break-all">
+                    {registry.registryAddress !== null ? (
+                      <a
+                        href={buildAddressExplorerUrl(
+                          registry.registryAddress,
+                          networkConfig.explorerBaseUrl,
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline underline-offset-4 hover:text-light-primary transition-colors"
+                      >
+                        Base Sepolia · {formatShortAddress(registry.registryAddress)} ↗
+                      </a>
+                    ) : (
+                      registry.networkLabel
+                    )}
+                  </dd>
+                </div>
+              </dl>
+
+              <div className="border-t border-archival-rule pt-gutter-md flex flex-wrap items-center gap-gutter-md">
+                <AppLink
+                  to={`/r/${selectedRemoteRelic.relicId}`}
+                  className="inline-flex items-center justify-center border border-light-outline hover:border-light-on-surface-variant rounded-full px-gutter-md py-gutter-xs font-label text-label-lg text-light-on-surface transition-colors"
+                >
+                  Open Monument Page
+                </AppLink>
+                <button
+                  type="button"
+                  onClick={() => setSelectedRemoteRelic(null)}
+                  className="font-body text-body-md text-light-on-surface-variant hover:text-light-on-surface transition-colors cursor-pointer"
+                >
+                  Return to Local Draft
+                </button>
+              </div>
+            </section>
+          ) : activeDraft !== null && (
             <>
               {/* SECTION 1: MONUMENT COVER */}
               {activeSection === 'cover' && (

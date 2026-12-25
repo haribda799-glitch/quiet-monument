@@ -4,19 +4,28 @@ import {
   sealRelic,
   type RelicManifest,
 } from '@quiet-monument/crypto-core';
+import { getAddress } from 'viem';
+import { buildAddressExplorerUrl } from '../config/network.js';
 import type { OwnershipDeedMetadata } from '../data/exampleRelic.js';
 import {
+  RELIC_STATUS_ACTIVE,
   RELIC_STATUS_REVOKED,
   ZERO_ADDRESS,
-  defaultRegistryAdapter,
   formatRelicStatusLabel,
+  getActiveRegistryAdapter,
   validateOptionalSuccessorAddress,
+  type KeeperSigner,
   type RelicRecord,
   type RelicRegistryAdapter,
+  type RegistryWriteResult,
 } from './chain.js';
 import { draftToArchiveInput, saveDraft, type KeeperDraft } from './draftStore.js';
 import { defaultZeroGMirror, type ZeroGMirrorAdapter } from './storage0g.js';
 import { defaultArweaveStorage, type ArweaveStorageAdapter } from './storageArweave.js';
+
+export const DEFAULT_MIRROR_TIMEOUT_MS = 1500;
+
+export type SealingProgressStep = 'encrypting' | 'awaiting-signature' | 'confirming-deed';
 
 export interface SealingAdapters {
   arweave?: ArweaveStorageAdapter;
@@ -37,6 +46,7 @@ export interface SealDraftResult {
   mirrorError?: string;
   familyPassUrl: string;
   record: RelicRecord;
+  txHash?: `0x${string}`;
   updatedDraft: KeeperDraft;
 }
 
@@ -49,37 +59,94 @@ export interface OpenedNetworkRelic {
   sourceUsed: 'arweave' | '0g';
 }
 
+async function attemptMirrorWithTimeout(
+  zerog: ZeroGMirrorAdapter,
+  encrypted: Uint8Array,
+  timeoutMs: number,
+): Promise<{ uri: string; status: 'mirrored' | 'pending'; error?: string }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const outcome = await Promise.race([
+      zerog.mirrorEncryptedRelic(encrypted),
+      new Promise<{ uri: null; status: 'pending'; error: string }>((resolve) => {
+        timer = setTimeout(() => {
+          resolve({
+            uri: null,
+            status: 'pending',
+            error: '0G mirror timed out before registry sealing.',
+          });
+        }, timeoutMs);
+      }),
+    ]);
+
+    if (outcome.status === 'mirrored' && outcome.uri !== null) {
+      return { uri: outcome.uri, status: 'mirrored' };
+    }
+    return {
+      uri: '',
+      status: 'pending',
+      ...(outcome.error !== undefined ? { error: outcome.error } : {}),
+    };
+  } catch (err) {
+    return {
+      uri: '',
+      status: 'pending',
+      error: err instanceof Error ? err.message : '0G mirror deferred.',
+    };
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
+
 /**
- * Executes the full client-side zero-knowledge sealing pipeline:
+ * Executes the single-signature client-side zero-knowledge sealing pipeline:
  * 1. Validate draft & optional Trusted Successor EVM address.
  * 2. Pack & encrypt locally via `sealRelic` (`AES-256-GCM`).
  * 3. Upload `.relic.enc` to mandatory primary Arweave storage.
- * 4. Register / publish edition on `RelicRegistryAdapter`.
- * 5. Trigger asynchronous 0G mirror (never blocks or throws if 0G fails).
+ * 4. Attempt independent 0G mirror with a short timeout cap so `mirror_uri` can be
+ *    committed inside the single registry transaction (never blocks if 0G fails or times out).
+ * 5. Register / publish edition on `RelicRegistryAdapter` in one confirmation.
  */
 export async function sealDraftToRegistry(input: {
   draft: KeeperDraft;
   coGuardianInput: string;
   origin: string;
   adapters?: SealingAdapters;
+  signer?: KeeperSigner;
+  mirrorTimeoutMs?: number;
+  onProgress?: (step: SealingProgressStep) => void;
 }): Promise<SealDraftResult> {
   const arweave = input.adapters?.arweave ?? defaultArweaveStorage;
   const zerog = input.adapters?.zerog ?? defaultZeroGMirror;
-  const chain = input.adapters?.chain ?? defaultRegistryAdapter;
+  const chain = input.adapters?.chain ?? getActiveRegistryAdapter();
+  const mirrorTimeoutMs = input.mirrorTimeoutMs ?? DEFAULT_MIRROR_TIMEOUT_MS;
 
-  const keeperAddress = await chain.getKeeperAddress();
+  const keeperAddress =
+    input.signer !== undefined
+      ? getAddress(input.signer.account)
+      : await chain.getKeeperAddress();
   const coGuardian = validateOptionalSuccessorAddress(input.coGuardianInput, keeperAddress);
 
   const existingRelicId = input.draft.sealedMeta?.relicId;
   let existingRecord: RelicRecord | null = null;
   if (existingRelicId !== undefined) {
-    existingRecord = await chain.getRelic(existingRelicId);
-    if (existingRecord !== null && existingRecord.status !== 1) {
-      throw new Error(
-        `Archive No. ${existingRelicId} is finalized and can no longer receive new editions. Start a new monument to continue.`,
-      );
+    const candidate = await chain.getRelic(existingRelicId);
+    if (
+      candidate !== null &&
+      candidate.keeper.toLowerCase() === keeperAddress.toLowerCase()
+    ) {
+      if (candidate.status !== RELIC_STATUS_ACTIVE) {
+        throw new Error(
+          `Archive No. ${existingRelicId} is finalized and can no longer receive new editions. Start a new monument to continue.`,
+        );
+      }
+      existingRecord = candidate;
     }
   }
+
+  input.onProgress?.('encrypting');
 
   const targetEdition = existingRecord !== null ? existingRecord.edition + 1 : 1;
   const { manifest: draftManifest, media } = draftToArchiveInput(input.draft, targetEdition);
@@ -92,46 +159,38 @@ export async function sealDraftToRegistry(input: {
   // Primary Arweave upload (mandatory)
   const { uri: primaryUri } = await arweave.uploadEncryptedRelic(sealed.encrypted);
 
-  // On-chain / Sandbox Registry commit
-  let record: RelicRecord;
+  // Independent 0G mirror raced against a short timeout so sealing stays single-signature
+  const mirrorResult = await attemptMirrorWithTimeout(zerog, sealed.encrypted, mirrorTimeoutMs);
+  const mirrorUri = mirrorResult.uri;
+  const mirrorStatus = mirrorResult.status;
+  const mirrorError = mirrorResult.error;
+
+  input.onProgress?.('awaiting-signature');
+
+  // Single on-chain / Sandbox Registry commit (includes mirror_uri when ready in time)
+  let writeResult: RegistryWriteResult;
   if (existingRecord !== null) {
-    record = await chain.publishEdition({
+    writeResult = await chain.publishEdition({
       relicId: existingRecord.relicId,
       newPrimaryUri: primaryUri,
-      newMirrorUri: '',
+      newMirrorUri: mirrorUri,
       newContentHash: sealed.contentHash,
+      ...(input.signer !== undefined ? { signer: input.signer } : {}),
+      onTxSubmitted: () => input.onProgress?.('confirming-deed'),
     });
   } else {
-    record = await chain.createRelic({
+    writeResult = await chain.createRelic({
       primaryUri,
-      mirrorUri: '',
+      mirrorUri,
       contentHash: sealed.contentHash,
       coGuardian,
+      ...(input.signer !== undefined ? { signer: input.signer } : {}),
+      onTxSubmitted: () => input.onProgress?.('confirming-deed'),
     });
   }
 
-  // Independent asynchronous 0G mirror (never blocks primary sealing)
-  let mirrorUri = '';
-  let mirrorStatus: 'mirrored' | 'pending' = 'pending';
-  let mirrorError: string | undefined;
-
-  try {
-    const mirrorOutcome = await zerog.mirrorEncryptedRelic(sealed.encrypted);
-    if (mirrorOutcome.status === 'mirrored' && mirrorOutcome.uri !== null) {
-      mirrorUri = mirrorOutcome.uri;
-      mirrorStatus = 'mirrored';
-      try {
-        record = await chain.setMirrorUri(record.relicId, mirrorUri);
-      } catch {
-        // Mirror URI record update failure must not fail primary sealing.
-      }
-    } else {
-      mirrorError = mirrorOutcome.error;
-    }
-  } catch (err) {
-    mirrorStatus = 'pending';
-    mirrorError = err instanceof Error ? err.message : '0G mirror deferred.';
-  }
+  const record = writeResult.record;
+  const txHash = writeResult.txHash;
 
   const sealedAtIso = new Date().toISOString();
   const updatedDraft = await saveDraft({
@@ -146,6 +205,7 @@ export async function sealDraftToRegistry(input: {
       contentHash: sealed.contentHash,
       coGuardian: record.coGuardian,
       sealedAtIso,
+      ...(txHash !== undefined ? { txHash } : {}),
     },
   });
 
@@ -164,6 +224,7 @@ export async function sealDraftToRegistry(input: {
     ...(mirrorError !== undefined ? { mirrorError } : {}),
     familyPassUrl,
     record,
+    ...(txHash !== undefined ? { txHash } : {}),
     updatedDraft,
   };
 }
@@ -179,7 +240,7 @@ export async function resolveAndOpenRelicById(input: {
 }): Promise<OpenedNetworkRelic> {
   const arweave = input.adapters?.arweave ?? defaultArweaveStorage;
   const zerog = input.adapters?.zerog ?? defaultZeroGMirror;
-  const chain = input.adapters?.chain ?? defaultRegistryAdapter;
+  const chain = input.adapters?.chain ?? getActiveRegistryAdapter();
 
   const numericId =
     typeof input.relicId === 'number'
@@ -246,6 +307,12 @@ export async function resolveAndOpenRelicById(input: {
       contentHash: record.contentHash,
       registryRelicId: String(record.relicId),
       networkLabel: chain.networkLabel,
+      ...(chain.registryAddress !== null
+        ? {
+            registryAddress: chain.registryAddress,
+            registryExplorerUrl: buildAddressExplorerUrl(chain.registryAddress),
+          }
+        : {}),
     },
   };
 }

@@ -848,7 +848,7 @@ export function KeeperWorkspace() {
       />
 
       {/* Slim high-contrast environment strip */}
-      <TestnetBanner isSandbox={registry.isSandbox} />
+      <TestnetBanner isSandbox={registry.isSandbox} arweaveMode={networkConfig.arweaveMode} />
 
       {/* 1. CLEAN SINGLE-ROW TOP BAR */}
       <header className="relative z-20 w-full min-h-[64px] bg-[#FBF9F4] border-b border-[#D9D0BE] px-4 sm:px-6 flex flex-wrap items-center justify-between gap-3">

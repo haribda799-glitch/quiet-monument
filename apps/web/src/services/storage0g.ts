@@ -15,6 +15,16 @@ export interface ZeroGMirrorAdapter {
 
 const DEFAULT_MIRROR_TIMEOUT_MS = 8000;
 
+function hasRlc1MagicHeader(bytes: Uint8Array): boolean {
+  return (
+    bytes.byteLength >= 4 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x4c &&
+    bytes[2] === 0x43 &&
+    bytes[3] === 0x31
+  );
+}
+
 export class LocalSandboxZeroGAdapter implements ZeroGMirrorAdapter {
   readonly isSandbox = true;
   private readonly timeoutMs: number;
@@ -76,7 +86,11 @@ export class LocalSandboxZeroGAdapter implements ZeroGMirrorAdapter {
       if (!response.ok) {
         throw new Error(`0G mirror gateway returned HTTP ${response.status}.`);
       }
-      return new Uint8Array(await response.arrayBuffer());
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (!hasRlc1MagicHeader(bytes)) {
+        throw new Error('The 0G mirror gateway returned a non-archive response (missing RLC1 header).');
+      }
+      return bytes;
     }
 
     throw new Error(`Cannot fetch 0G pointer "${trimmed}" without an HTTPS gateway.`);

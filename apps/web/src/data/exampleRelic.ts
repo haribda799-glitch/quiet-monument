@@ -6,12 +6,14 @@ export interface OwnershipDeedMetadata {
   statusLabel: string;
   dualArchivingLabel: string;
   primaryUri: string;
+  primaryGatewayUrl?: string;
   mirrorUri: string;
   contentHash: `0x${string}`;
   registryRelicId: string;
   networkLabel: string;
   registryAddress?: `0x${string}`;
   registryExplorerUrl?: string;
+  loadedFrom?: 'primary' | 'mirror';
 }
 
 function encodeSvgDataUrl(svg: string): string {

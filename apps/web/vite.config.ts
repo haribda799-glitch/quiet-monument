@@ -8,7 +8,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     nodePolyfills({
-      include: ['buffer', 'events', 'util', 'process'],
+      include: ['buffer', 'crypto', 'events', 'process', 'stream', 'util'],
       globals: {
         Buffer: true,
         global: true,

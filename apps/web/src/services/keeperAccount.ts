@@ -247,6 +247,10 @@ export function isUnrecognizedChainError(err: unknown): boolean {
 }
 
 export function formatKeeperProviderError(err: unknown): string {
+  if (err instanceof Error && err.name === 'InsufficientStorageCreditsError') {
+    return err.message;
+  }
+
   const code = extractProviderErrorCode(err);
   const rawMessage = getErrorMessageText(err);
   const combined = collectErrorText(err);

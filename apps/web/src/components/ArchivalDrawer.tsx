@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { RelicManifest } from '@quiet-monument/crypto-core';
+import { buildArweaveGatewayUrl, getActiveNetworkConfig } from '../config/network.js';
 import type { OwnershipDeedMetadata } from '../data/exampleRelic.js';
 import { downloadRemembranceIcs, hasRemembranceDates } from '../services/calendarIcs.js';
 import { getVisibleDrawerTabs, type DrawerTabId } from '../services/drawerTabs.js';
@@ -304,20 +305,50 @@ export function ArchivalDrawer({
                     </div>
                     <div>
                       <dt className="font-label text-label-sm text-light-on-surface-variant">
-                        PRIMARY ARCHIVE URI (ARWEAVE)
+                        PRIMARY ARCHIVE
                       </dt>
                       <dd className="font-label text-label-lg text-light-on-surface break-all">
-                        {deed.primaryUri}
+                        {(() => {
+                          const gatewayUrl =
+                            deed.primaryGatewayUrl ??
+                            buildArweaveGatewayUrl(
+                              deed.primaryUri,
+                              getActiveNetworkConfig().arweaveGatewayUrl,
+                            );
+                          if (gatewayUrl !== null) {
+                            return (
+                              <a
+                                href={gatewayUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="underline underline-offset-4 hover:text-light-primary transition-colors"
+                              >
+                                {deed.primaryUri} ↗
+                              </a>
+                            );
+                          }
+                          return deed.primaryUri;
+                        })()}
                       </dd>
                     </div>
                     <div>
                       <dt className="font-label text-label-sm text-light-on-surface-variant">
-                        MIRROR URI (0G STORAGE)
+                        BACKUP MIRROR
                       </dt>
                       <dd className="font-label text-label-lg text-light-on-surface break-all">
-                        {deed.mirrorUri || 'Not configured'}
+                        {deed.mirrorUri || 'Not synced yet'}
                       </dd>
                     </div>
+                    {deed.loadedFrom !== undefined && (
+                      <div>
+                        <dt className="font-label text-label-sm text-light-on-surface-variant">
+                          SOURCE
+                        </dt>
+                        <dd className="font-label text-label-lg text-light-on-surface">
+                          {deed.loadedFrom === 'mirror' ? '0G Backup Mirror' : 'Arweave'}
+                        </dd>
+                      </div>
+                    )}
                     {onDownloadEncryptedArchive !== undefined && (
                       <div className="pt-gutter-sm border-t border-archival-rule">
                         <button

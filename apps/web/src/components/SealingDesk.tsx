@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toArrayBuffer } from '@quiet-monument/crypto-core';
+import { formatEther } from 'viem';
 import {
+  buildArweaveGatewayUrl,
   buildTxExplorerUrl,
   formatShortAddress,
   getActiveNetworkConfig,
@@ -27,9 +29,41 @@ import {
   type SealingProgressStep,
 } from '../services/sealingService.js';
 import { defaultZeroGMirror } from '../services/storage0g.js';
-import { defaultArweaveStorage } from '../services/storageArweave.js';
+import {
+  InsufficientStorageCreditsError,
+  getActiveArweaveStorage,
+  type UploadRequirementEstimate,
+} from '../services/storageArweave.js';
 import { SunlitCanvas } from './SunlitCanvas.js';
 import { TestnetBanner } from './TestnetBanner.js';
+
+function estimateDraftEncryptedByteLength(draft: KeeperDraft): number {
+  let total = 2048; // manifest JSON + ZIP header + GCM tag overhead estimate
+  if (draft.portrait !== null) total += draft.portrait.bytes.byteLength;
+  if (draft.voice !== null) total += draft.voice.bytes.byteLength;
+  for (const photo of draft.photos) {
+    total += photo.bytes.byteLength;
+  }
+  return total;
+}
+
+function formatArchiveKilobytes(byteLength: number): string {
+  if (byteLength >= 1024 * 1024) {
+    return `${(byteLength / (1024 * 1024)).toFixed(2)} MB`;
+  }
+  return `${Math.max(1, Math.round(byteLength / 1024))} KB`;
+}
+
+function formatApproxEthAmount(weiStr: string): string {
+  const num = Number(formatEther(BigInt(weiStr)));
+  if (!Number.isFinite(num) || num <= 0) {
+    return '0.0001';
+  }
+  if (num < 0.0001) {
+    return num.toFixed(6).replace(/0+$/, '').replace(/\.$/, '');
+  }
+  return num.toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
+}
 
 function WarningIcon() {
   return (
@@ -65,6 +99,7 @@ export function SealingDesk() {
 
   const registry = useMemo(() => getActiveRegistryAdapter(), []);
   const networkConfig = useMemo(() => getActiveNetworkConfig(), []);
+  const arweaveStorage = useMemo(() => getActiveArweaveStorage(networkConfig), [networkConfig]);
   const session = useKeeperSession();
 
   const [draft, setDraft] = useState<KeeperDraft | null>(null);
@@ -77,6 +112,11 @@ export function SealingDesk() {
   const [sealingError, setSealingError] = useState<string | null>(null);
   const [isSealing, setIsSealing] = useState(false);
   const [sealingStep, setSealingStep] = useState<SealingProgressStep | null>(null);
+  const [uploadProgressPct, setUploadProgressPct] = useState(0);
+  const [storageEstimate, setStorageEstimate] = useState<UploadRequirementEstimate | null>(null);
+  const [isCheckingStorage, setIsCheckingStorage] = useState(false);
+  const [isFundingStorage, setIsFundingStorage] = useState(false);
+  const [storageEstimateNonce, setStorageEstimateNonce] = useState(0);
   const [isSwitchingChain, setIsSwitchingChain] = useState(false);
   const [copiedAddress, setCopiedAddress] = useState(false);
   const [sealedResult, setSealedResult] = useState<SealDraftResult | null>(null);
@@ -133,6 +173,87 @@ export function SealingDesk() {
     };
   }, [portraitUrl]);
 
+  // Quietly check Arweave upload cost & credit readiness without prompting signatures
+  useEffect(() => {
+    if (
+      arweaveStorage.isSandbox ||
+      draft === null ||
+      !session.ready ||
+      !session.authenticated ||
+      session.activeAddress === null ||
+      arweaveStorage.estimateUploadRequirement === undefined
+    ) {
+      setStorageEstimate(null);
+      setIsCheckingStorage(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsCheckingStorage(true);
+
+    (async () => {
+      try {
+        const provider = await session.getEip1193Provider();
+        const approxBytes = estimateDraftEncryptedByteLength(draft);
+        const estimate = await arweaveStorage.estimateUploadRequirement!(approxBytes, {
+          account: session.activeAddress!,
+          provider,
+        });
+        if (!cancelled) {
+          setStorageEstimate(estimate);
+        }
+      } catch {
+        if (!cancelled) {
+          setStorageEstimate(null);
+        }
+      } finally {
+        if (!cancelled) {
+          setIsCheckingStorage(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    arweaveStorage,
+    draft,
+    session.activeAddress,
+    session.authenticated,
+    session.getEip1193Provider,
+    session.ready,
+    storageEstimateNonce,
+  ]);
+
+  const handleAddStorageCredit = async () => {
+    if (
+      isFundingStorage ||
+      storageEstimate?.estimatedEthWei === undefined ||
+      arweaveStorage.topUpTurboWithBaseEth === undefined ||
+      session.activeAddress === null
+    ) {
+      return;
+    }
+    setSealingError(null);
+    setIsFundingStorage(true);
+    try {
+      if (!session.isOnTargetChain) {
+        await session.switchToBaseSepolia();
+      }
+      const provider = await session.getEip1193Provider();
+      await arweaveStorage.topUpTurboWithBaseEth(
+        { account: session.activeAddress, provider },
+        BigInt(storageEstimate.estimatedEthWei),
+      );
+      setStorageEstimateNonce((n) => n + 1);
+    } catch (err) {
+      setSealingError(formatKeeperProviderError(err));
+    } finally {
+      setIsFundingStorage(false);
+    }
+  };
+
   const qrMatrix = useMemo(() => {
     if (sealedResult === null) return null;
     return buildQrMatrix(sealedResult.familyPassUrl);
@@ -187,6 +308,7 @@ export function SealingDesk() {
     setSealingError(null);
     setSuccessorError(null);
     setIsSealing(true);
+    setUploadProgressPct(0);
     setSealingStep('encrypting');
     try {
       let signer:
@@ -196,7 +318,7 @@ export function SealingDesk() {
           }
         | undefined;
 
-      if (!registry.isSandbox && session.activeAddress !== null) {
+      if ((!registry.isSandbox || !arweaveStorage.isSandbox) && session.activeAddress !== null) {
         if (!session.isOnTargetChain) {
           setSealingStep('awaiting-signature');
           await session.switchToBaseSepolia();
@@ -229,18 +351,23 @@ export function SealingDesk() {
         draft,
         coGuardianInput: successorInput,
         origin,
-        adapters: { chain: registry },
+        adapters: { chain: registry, arweave: arweaveStorage },
         ...(signer !== undefined ? { signer } : {}),
         onProgress: (step) => setSealingStep(step),
+        onUploadProgress: (pct) => setUploadProgressPct(pct),
       });
       setSealedResult(result);
       setDraft(result.updatedDraft);
       setRevealKey(false);
     } catch (err) {
+      if (err instanceof InsufficientStorageCreditsError) {
+        setStorageEstimateNonce((n) => n + 1);
+      }
       setSealingError(formatKeeperProviderError(err));
     } finally {
       setIsSealing(false);
       setSealingStep(null);
+      setUploadProgressPct(0);
     }
   };
 
@@ -286,7 +413,7 @@ export function SealingDesk() {
     try {
       let bytes: Uint8Array;
       try {
-        bytes = await defaultArweaveStorage.fetchEncryptedRelic(draft.sealedMeta.primaryUri);
+        bytes = await arweaveStorage.fetchEncryptedRelic(draft.sealedMeta.primaryUri);
       } catch (primaryErr) {
         if (draft.sealedMeta.mirrorUri.trim().length === 0) {
           throw primaryErr;
@@ -341,7 +468,7 @@ export function SealingDesk() {
   const canIssueDeed =
     !isSealing &&
     confirmedReview &&
-    (registry.isSandbox ||
+    ((registry.isSandbox && arweaveStorage.isSandbox) ||
       (session.ready &&
         session.authProvider === 'privy' &&
         session.authenticated &&
@@ -353,6 +480,11 @@ export function SealingDesk() {
     }
     if (sealingStep === 'encrypting') {
       return 'Encrypting on your device...';
+    }
+    if (sealingStep === 'uploading') {
+      return arweaveStorage.isSandbox
+        ? 'Saving encrypted archive...'
+        : `Uploading encrypted archive to Arweave (${uploadProgressPct}%)...`;
     }
     if (sealingStep === 'confirming-deed') {
       return 'Confirming Deed on Base Sepolia...';
@@ -377,7 +509,7 @@ export function SealingDesk() {
   return (
     <SunlitCanvas className="!justify-start !items-stretch bg-[#F5F0E6] text-[#1C1A17]">
       {/* Slim high-contrast environment strip */}
-      <TestnetBanner isSandbox={registry.isSandbox} />
+      <TestnetBanner isSandbox={registry.isSandbox} arweaveMode={networkConfig.arweaveMode} />
 
       {/* Clean single-row header with 3-step progress indicator */}
       <header className="relative z-20 w-full min-h-[64px] bg-[#FBF9F4] border-b border-[#D9D0BE] px-4 sm:px-6 flex flex-wrap items-center justify-between gap-4">
@@ -592,12 +724,14 @@ export function SealingDesk() {
                       only in your browser.
                     </p>
                     <p>
-                      When you seal an edition, the encrypted archive is prepared for dual
-                      independent preservation and its verification record is registered under your
-                      Keeper account.{' '}
-                      {registry.isSandbox
-                        ? 'In local sandbox mode, everything stays only inside this browser.'
-                        : 'In Base Sepolia test mode, registry records are for testing and archive files stay locally in this browser.'}
+                      When you seal an edition, the encrypted archive is uploaded to{' '}
+                      {networkConfig.arweaveMode === 'turbo-sandbox'
+                        ? 'Arweave (ar.io Sandbox — test uploads expire after ~3 days)'
+                        : networkConfig.arweaveMode === 'turbo-mainnet'
+                          ? 'Arweave permanent storage'
+                          : 'local sandbox storage inside this browser'}{' '}
+                      and its verification record is registered under your Keeper account. An
+                      optional 0G backup mirror is kept separate so it never delays sealing.
                     </p>
                     <p>
                       Keeping your downloaded <code className="font-label text-[13px]">.relic.enc</code>{' '}
@@ -610,7 +744,7 @@ export function SealingDesk() {
             </section>
 
             {/* Compact human-friendly Keeper account block (live Base Sepolia mode) */}
-            {!registry.isSandbox && (
+            {(!registry.isSandbox || !arweaveStorage.isSandbox) && (
               <section
                 aria-label="Keeper account status"
                 className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl px-5 py-4 flex flex-col gap-3"
@@ -646,7 +780,10 @@ export function SealingDesk() {
                         <span className="text-[#5A5247]">
                           {session.activeWalletType === 'embedded'
                             ? 'Embedded Account'
-                            : 'External Account'}
+                            : 'External Account'}{' '}
+                          <span className="font-label text-[13px] text-[#1C1A17] tabular-nums">
+                            ({formatShortAddress(session.activeAddress)})
+                          </span>
                         </span>
                       </span>
                       <div className="flex items-center gap-3">
@@ -732,6 +869,67 @@ export function SealingDesk() {
               </section>
             )}
 
+            {/* Transparent Arweave storage readiness / funding step (live Turbo modes only) */}
+            {!arweaveStorage.isSandbox &&
+              session.ready &&
+              session.authenticated &&
+              session.activeAddress !== null && (
+                <section
+                  aria-label="Archive storage readiness"
+                  className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl px-5 py-4 flex flex-col gap-3"
+                >
+                  {isCheckingStorage ? (
+                    <p className="font-body text-[14px] text-[#5A5247]">
+                      Checking archive storage availability...
+                    </p>
+                  ) : storageEstimate === null ? (
+                    <p className="font-body text-[14px] text-[#5A5247]">
+                      Archive storage estimate is temporarily unavailable. You can still proceed to
+                      seal.
+                    </p>
+                  ) : storageEstimate.needsTopUp ? (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="flex flex-col gap-0.5">
+                        <p className="font-body text-[14px] font-medium text-[#1C1A17]">
+                          Archive size: {formatArchiveKilobytes(storageEstimate.byteLength)}.
+                          One-time storage credit needed (
+                          {storageEstimate.estimatedEthWei !== undefined
+                            ? `~${formatApproxEthAmount(storageEstimate.estimatedEthWei)} ${
+                                networkConfig.arweaveMode === 'turbo-sandbox' ||
+                                networkConfig.mode === 'base-sepolia'
+                                  ? 'Base Sepolia ETH'
+                                  : 'Base ETH'
+                              }`
+                            : 'deposit required'}
+                          ).
+                        </p>
+                        <p className="font-body text-[13px] text-[#5A5247]">
+                          Funds are sent directly from your Keeper account to cover this upload.
+                        </p>
+                      </div>
+                      {storageEstimate.estimatedEthWei !== undefined && (
+                        <button
+                          type="button"
+                          disabled={isFundingStorage}
+                          onClick={() => void handleAddStorageCredit()}
+                          className="qm-btn-secondary shrink-0 rounded-full px-5 disabled:opacity-55 cursor-pointer"
+                        >
+                          {isFundingStorage ? 'Adding Credit...' : 'Add Storage Credit'}
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 font-body text-[14px] text-[#4E5947]">
+                      <span
+                        className="w-2 h-2 rounded-full bg-[#6E7462] shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>Archive storage ready (no extra storage deposit needed).</span>
+                    </div>
+                  )}
+                </section>
+              )}
+
             {sealingError !== null && (
               <div
                 role="alert"
@@ -769,18 +967,43 @@ export function SealingDesk() {
                 </span>
               </label>
 
-              <div className="border-t border-[#D9D0BE] pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <p className="font-body text-[14px] text-[#5A5247] text-pretty">
-                  Issues the private Ownership Deed for Edition {nextEdition}
-                </p>
-                <button
-                  type="button"
-                  disabled={!canIssueDeed}
-                  onClick={() => void handleIssueDeed()}
-                  className="qm-btn-primary shrink-0 rounded-full px-6 disabled:opacity-45 disabled:cursor-not-allowed enabled:cursor-pointer"
-                >
-                  {sealingButtonLabel}
-                </button>
+              <div className="border-t border-[#D9D0BE] pt-4 flex flex-col gap-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <p className="font-body text-[14px] text-[#5A5247] text-pretty">
+                    {isSealing
+                      ? sealingButtonLabel
+                      : `Issues the private Ownership Deed for Edition ${nextEdition}`}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={!canIssueDeed}
+                    onClick={() => void handleIssueDeed()}
+                    className="qm-btn-primary shrink-0 rounded-full px-6 disabled:opacity-45 disabled:cursor-not-allowed enabled:cursor-pointer"
+                  >
+                    {sealingButtonLabel}
+                  </button>
+                </div>
+
+                {isSealing && sealingStep === 'uploading' && !arweaveStorage.isSandbox && (
+                  <div className="flex flex-col gap-1.5">
+                    <div
+                      role="progressbar"
+                      aria-label="Arweave archive upload progress"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={uploadProgressPct}
+                      className="w-full h-2 rounded-full bg-[#EFEAE0] overflow-hidden"
+                    >
+                      <div
+                        className="h-full bg-[#7A4E2D] transition-[width] duration-200 ease-out"
+                        style={{ width: `${uploadProgressPct}%` }}
+                      />
+                    </div>
+                    <span className="font-label text-[12px] text-[#5A5247] tabular-nums">
+                      {uploadProgressPct}% uploaded
+                    </span>
+                  </div>
+                )}
               </div>
             </section>
 
@@ -800,25 +1023,60 @@ export function SealingDesk() {
                   aria-label="Monument sealed result"
                   className="scroll-mt-6 flex flex-col gap-5"
                 >
-                  <div className="flex flex-col gap-1">
+                  <div className="flex flex-col gap-2">
                     <div className="flex items-center gap-2">
                       <span className="w-2.5 h-2.5 rounded-full bg-[#C47A3B] shrink-0" aria-hidden="true" />
                       <h2 className="font-display text-[26px] text-[#1C1A17]">
                         Monument Sealed · Deed #{String(sealedResult.relicId).padStart(3, '0')}
                       </h2>
                     </div>
-                    <p className="font-body text-[15px] text-[#5A5247] text-pretty">
-                      Ownership Deed #{String(sealedResult.relicId).padStart(3, '0')} issued ·{' '}
-                      {sealedResult.mirrorStatus === 'mirrored'
-                        ? 'Encrypted archive prepared for dual independent preservation.'
-                        : 'Primary archive saved. Secondary mirror pending asynchronous completion.'}
-                    </p>
+
+                    <div className="flex flex-col gap-1 font-body text-[15px] text-[#5A5247] text-pretty">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <span>
+                          Primary archive:{' '}
+                          <span className="text-[#1C1A17] font-medium">
+                            {arweaveStorage.isSandbox
+                              ? 'Stored in Local Browser Sandbox'
+                              : networkConfig.arweaveMode === 'turbo-sandbox'
+                                ? 'Stored on Arweave (ar.io Sandbox)'
+                                : 'Stored on Arweave'}
+                          </span>
+                        </span>
+                        {(() => {
+                          const verifyUrl =
+                            sealedResult.primaryGatewayUrl ??
+                            buildArweaveGatewayUrl(
+                              sealedResult.primaryUri,
+                              networkConfig.arweaveGatewayUrl,
+                            );
+                          if (verifyUrl === null) return null;
+                          return (
+                            <a
+                              href={verifyUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-body text-[14px] font-medium text-[#7A4E2D] hover:underline underline-offset-4 transition-colors"
+                            >
+                              Verify Archive File ↗
+                            </a>
+                          );
+                        })()}
+                      </div>
+                      <p>
+                        {sealedResult.mirrorUri.trim().length > 0 &&
+                        sealedResult.mirrorStatus === 'mirrored'
+                          ? 'Backup mirror (0G Storage): Synced independently.'
+                          : 'Backup mirror (0G Storage): Not synced yet — optional independent mirror can be added separately without affecting your monument.'}
+                      </p>
+                    </div>
+
                     {sealedResult.txHash !== undefined && (
                       <a
                         href={buildTxExplorerUrl(sealedResult.txHash, networkConfig.explorerBaseUrl)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="self-start font-body text-[14px] font-medium text-[#7A4E2D] hover:underline underline-offset-4 transition-colors mt-1"
+                        className="self-start font-body text-[14px] font-medium text-[#7A4E2D] hover:underline underline-offset-4 transition-colors mt-0.5"
                       >
                         View Registry Transaction ↗
                       </a>

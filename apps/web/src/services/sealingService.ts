@@ -1,11 +1,17 @@
 import {
+  ContentHashMismatchError,
   buildFamilyPassUrl,
   openRelic,
   sealRelic,
+  sha256Bytes32,
   type RelicManifest,
 } from '@quiet-monument/crypto-core';
 import { getAddress } from 'viem';
-import { buildAddressExplorerUrl } from '../config/network.js';
+import {
+  buildAddressExplorerUrl,
+  buildArweaveGatewayUrl,
+  getActiveNetworkConfig,
+} from '../config/network.js';
 import type { OwnershipDeedMetadata } from '../data/exampleRelic.js';
 import {
   RELIC_STATUS_ACTIVE,
@@ -21,11 +27,15 @@ import {
 } from './chain.js';
 import { draftToArchiveInput, saveDraft, type KeeperDraft } from './draftStore.js';
 import { defaultZeroGMirror, type ZeroGMirrorAdapter } from './storage0g.js';
-import { defaultArweaveStorage, type ArweaveStorageAdapter } from './storageArweave.js';
+import { getActiveArweaveStorage, type ArweaveStorageAdapter } from './storageArweave.js';
 
 export const DEFAULT_MIRROR_TIMEOUT_MS = 1500;
 
-export type SealingProgressStep = 'encrypting' | 'awaiting-signature' | 'confirming-deed';
+export type SealingProgressStep =
+  | 'encrypting'
+  | 'uploading'
+  | 'awaiting-signature'
+  | 'confirming-deed';
 
 export interface SealingAdapters {
   arweave?: ArweaveStorageAdapter;
@@ -41,8 +51,9 @@ export interface SealDraftResult {
   dekBase58: string;
   manifest: RelicManifest;
   primaryUri: string;
+  primaryGatewayUrl?: string;
   mirrorUri: string;
-  mirrorStatus: 'mirrored' | 'pending';
+  mirrorStatus: 'mirrored' | 'pending' | 'not-synced';
   mirrorError?: string;
   familyPassUrl: string;
   record: RelicRecord;
@@ -57,6 +68,7 @@ export interface OpenedNetworkRelic {
   record: RelicRecord;
   deed: OwnershipDeedMetadata;
   sourceUsed: 'arweave' | '0g';
+  loadedFrom: 'primary' | 'mirror';
 }
 
 async function attemptMirrorWithTimeout(
@@ -117,8 +129,10 @@ export async function sealDraftToRegistry(input: {
   signer?: KeeperSigner;
   mirrorTimeoutMs?: number;
   onProgress?: (step: SealingProgressStep) => void;
+  onUploadProgress?: (pct: number) => void;
 }): Promise<SealDraftResult> {
-  const arweave = input.adapters?.arweave ?? defaultArweaveStorage;
+  const networkConfig = getActiveNetworkConfig();
+  const arweave = input.adapters?.arweave ?? getActiveArweaveStorage(networkConfig);
   const zerog = input.adapters?.zerog ?? defaultZeroGMirror;
   const chain = input.adapters?.chain ?? getActiveRegistryAdapter();
   const mirrorTimeoutMs = input.mirrorTimeoutMs ?? DEFAULT_MIRROR_TIMEOUT_MS;
@@ -157,17 +171,33 @@ export async function sealDraftToRegistry(input: {
   });
 
   // Primary Arweave upload (mandatory)
-  const { uri: primaryUri } = await arweave.uploadEncryptedRelic(sealed.encrypted);
+  input.onProgress?.('uploading');
+  const uploadResult = await arweave.uploadEncryptedRelic(sealed.encrypted, {
+    ...(input.signer !== undefined ? { signer: input.signer } : {}),
+    ...(input.onUploadProgress !== undefined ? { onProgress: input.onUploadProgress } : {}),
+  });
+  const primaryUri = uploadResult.uri;
+  const primaryGatewayUrl =
+    uploadResult.gatewayUrl ??
+    buildArweaveGatewayUrl(primaryUri, networkConfig.arweaveGatewayUrl) ??
+    undefined;
 
-  // Independent 0G mirror raced against a short timeout so sealing stays single-signature
-  const mirrorResult = await attemptMirrorWithTimeout(zerog, sealed.encrypted, mirrorTimeoutMs);
-  const mirrorUri = mirrorResult.uri;
-  const mirrorStatus = mirrorResult.status;
-  const mirrorError = mirrorResult.error;
+  // Hard invariant: in live Arweave mode, 0G mirroring is completely decoupled
+  // from primary sealing so a 0G outage can never delay or fail sealing.
+  let mirrorUri = '';
+  let mirrorStatus: 'mirrored' | 'pending' | 'not-synced' = 'not-synced';
+  let mirrorError: string | undefined;
+
+  if (arweave.isSandbox) {
+    const mirrorResult = await attemptMirrorWithTimeout(zerog, sealed.encrypted, mirrorTimeoutMs);
+    mirrorUri = mirrorResult.uri;
+    mirrorStatus = mirrorResult.status;
+    mirrorError = mirrorResult.error;
+  }
 
   input.onProgress?.('awaiting-signature');
 
-  // Single on-chain / Sandbox Registry commit (includes mirror_uri when ready in time)
+  // Single on-chain / Sandbox Registry commit
   let writeResult: RegistryWriteResult;
   if (existingRecord !== null) {
     writeResult = await chain.publishEdition({
@@ -200,6 +230,7 @@ export async function sealDraftToRegistry(input: {
       edition: record.edition,
       status: record.status === 2 ? 'SEALED' : 'ACTIVE',
       primaryUri,
+      ...(primaryGatewayUrl !== undefined ? { primaryGatewayUrl } : {}),
       mirrorUri,
       mirrorStatus,
       contentHash: sealed.contentHash,
@@ -219,6 +250,7 @@ export async function sealDraftToRegistry(input: {
     dekBase58: sealed.dekBase58,
     manifest: sealed.manifest,
     primaryUri,
+    ...(primaryGatewayUrl !== undefined ? { primaryGatewayUrl } : {}),
     mirrorUri,
     mirrorStatus,
     ...(mirrorError !== undefined ? { mirrorError } : {}),
@@ -231,14 +263,16 @@ export async function sealDraftToRegistry(input: {
 
 /**
  * Resolves a relic by numeric ID from the registry adapter, fetches `.relic.enc`
- * from Arweave (falling back to 0G mirror on outage), verifies `contentHash`, and decrypts.
+ * from Arweave (falling back to 0G mirror on outage OR content-hash mismatch),
+ * verifies `contentHash`, and decrypts.
  */
 export async function resolveAndOpenRelicById(input: {
   relicId: string | number;
   dekBase58: string;
   adapters?: SealingAdapters;
 }): Promise<OpenedNetworkRelic> {
-  const arweave = input.adapters?.arweave ?? defaultArweaveStorage;
+  const networkConfig = getActiveNetworkConfig();
+  const arweave = input.adapters?.arweave ?? getActiveArweaveStorage(networkConfig);
   const zerog = input.adapters?.zerog ?? defaultZeroGMirror;
   const chain = input.adapters?.chain ?? getActiveRegistryAdapter();
 
@@ -261,17 +295,34 @@ export async function resolveAndOpenRelicById(input: {
     throw new Error(`Archive No. ${numericId} has been revoked by its Keeper.`);
   }
 
+  const expectedHashLower = record.contentHash.toLowerCase();
   let encryptedBytes: Uint8Array;
   let sourceUsed: 'arweave' | '0g' = 'arweave';
+  let loadedFrom: 'primary' | 'mirror' = 'primary';
 
   try {
-    encryptedBytes = await arweave.fetchEncryptedRelic(record.primaryUri);
+    const candidateBytes = await arweave.fetchEncryptedRelic(record.primaryUri);
+    const actualHash = await sha256Bytes32(candidateBytes);
+    if (actualHash.toLowerCase() !== expectedHashLower) {
+      throw new ContentHashMismatchError(
+        `Primary archive checksum mismatch (expected ${record.contentHash}, got ${actualHash}).`,
+      );
+    }
+    encryptedBytes = candidateBytes;
   } catch (primaryErr) {
     if (record.mirrorUri.trim().length === 0) {
       throw primaryErr;
     }
-    encryptedBytes = await zerog.fetchEncryptedRelic(record.mirrorUri);
+    const mirrorBytes = await zerog.fetchEncryptedRelic(record.mirrorUri);
+    const mirrorHash = await sha256Bytes32(mirrorBytes);
+    if (mirrorHash.toLowerCase() !== expectedHashLower) {
+      throw new ContentHashMismatchError(
+        `Backup mirror archive checksum mismatch (expected ${record.contentHash}, got ${mirrorHash}).`,
+      );
+    }
+    encryptedBytes = mirrorBytes;
     sourceUsed = '0g';
+    loadedFrom = 'mirror';
   }
 
   const { manifest, media } = await openRelic(
@@ -284,7 +335,12 @@ export async function resolveAndOpenRelicById(input: {
   const dualArchivingLabel =
     record.mirrorUri.trim().length > 0
       ? 'Dual Permanent Archiving Verified'
-      : 'Primary Permanent Archive Verified';
+      : !arweave.isSandbox && networkConfig.arweaveMode === 'turbo-sandbox'
+        ? 'Arweave Sandbox Archive Verified'
+        : 'Primary Permanent Archive Verified';
+
+  const primaryGatewayUrl =
+    buildArweaveGatewayUrl(record.primaryUri, networkConfig.arweaveGatewayUrl) ?? undefined;
 
   const keeperDisplay =
     record.coGuardian !== ZERO_ADDRESS
@@ -297,16 +353,19 @@ export async function resolveAndOpenRelicById(input: {
     encrypted: encryptedBytes,
     record,
     sourceUsed,
+    loadedFrom,
     deed: {
       archiveNumber,
       keeperDisplay,
       statusLabel: formatRelicStatusLabel(record.status),
       dualArchivingLabel,
       primaryUri: record.primaryUri,
+      ...(primaryGatewayUrl !== undefined ? { primaryGatewayUrl } : {}),
       mirrorUri: record.mirrorUri,
       contentHash: record.contentHash,
       registryRelicId: String(record.relicId),
       networkLabel: chain.networkLabel,
+      loadedFrom,
       ...(chain.registryAddress !== null
         ? {
             registryAddress: chain.registryAddress,

@@ -13,6 +13,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@ardrive/turbo-sdk": "^2.2.0",
     "@privy-io/react-auth": "^3.54.0",
     "@quiet-monument/crypto-core": "workspace:*",
     "pdf-lib": "^1.17.1",

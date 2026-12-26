@@ -13,6 +13,13 @@ import {
   resolveNetworkConfig,
 } from '../src/config/network.js';
 import {
+  KEEPER_SELECTED_WALLET_STORAGE_KEY,
+  isPrivyEmbeddedWallet,
+  persistSelectedWallet,
+  readPersistedSelectedWallet,
+  resolveActiveKeeperWallet,
+} from '../src/components/KeeperAuthProvider.js';
+import {
   BaseSepoliaRegistryAdapter,
   RELIC_STATUS_ACTIVE,
   RELIC_STATUS_SEALED,
@@ -507,5 +514,99 @@ describe('Step 4C-1 Base Sepolia registry integration', () => {
     expect(setMirrorUriSpy).not.toHaveBeenCalled();
     expect(sealedB.mirrorStatus).toBe('pending');
     expect(sealedB.txHash).toBe(SAMPLE_TX_HASH);
+  });
+
+  it('enforces embedded-first wallet priority, transient boot guard, and sessionStorage persistence', () => {
+    const embeddedAddr = '0x38E39a2b1c4d5e6F708192A3b4C5d6E7f809BC2A' as const;
+    const rabbyAddr = KEEPER_ADDR;
+    const embeddedWallet = {
+      address: embeddedAddr,
+      walletClientType: 'privy',
+      connectorType: 'embedded',
+    };
+    const embeddedV2Wallet = {
+      address: embeddedAddr,
+      walletClientType: 'privy-v2',
+      connectorType: 'embedded',
+    };
+    const rabbyWallet = {
+      address: rabbyAddr,
+      walletClientType: 'rabby_wallet',
+      connectorType: 'injected',
+    };
+
+    expect(isPrivyEmbeddedWallet(embeddedWallet)).toBe(true);
+    expect(isPrivyEmbeddedWallet(embeddedV2Wallet)).toBe(true);
+    expect(isPrivyEmbeddedWallet(rabbyWallet)).toBe(false);
+
+    // 1. Pre-authorized browser extension ahead of embedded wallet MUST NOT hijack default selection.
+    expect(
+      resolveActiveKeeperWallet({
+        wallets: [rabbyWallet, embeddedWallet],
+        selectedAddress: null,
+        userHasEmbeddedWallet: true,
+      }),
+    ).toBe(embeddedWallet);
+
+    expect(
+      resolveActiveKeeperWallet({
+        wallets: [rabbyWallet, embeddedV2Wallet],
+        selectedAddress: null,
+      }),
+    ).toBe(embeddedV2Wallet);
+
+    // 2. Transient embedded-iframe boot guard: return null instead of falling back to Rabby.
+    expect(
+      resolveActiveKeeperWallet({
+        wallets: [rabbyWallet],
+        selectedAddress: null,
+        userHasEmbeddedWallet: true,
+      }),
+    ).toBeNull();
+
+    // 3. Direct external wallet login (no embedded wallet exists) selects the external wallet.
+    expect(
+      resolveActiveKeeperWallet({
+        wallets: [rabbyWallet],
+        selectedAddress: null,
+        userHasEmbeddedWallet: false,
+      }),
+    ).toBe(rabbyWallet);
+
+    // 4. Explicit user choice persisted in sessionStorage survives route transitions and clears cleanly.
+    const backing = new Map<string, string>();
+    const mockStorage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = {
+      getItem: (key) => backing.get(key) ?? null,
+      setItem: (key, value) => {
+        backing.set(key, value);
+      },
+      removeItem: (key) => {
+        backing.delete(key);
+      },
+    };
+
+    expect(readPersistedSelectedWallet(mockStorage)).toBeNull();
+    persistSelectedWallet(rabbyAddr, mockStorage);
+    expect(backing.get(KEEPER_SELECTED_WALLET_STORAGE_KEY)).toBe(rabbyAddr);
+    const restored = readPersistedSelectedWallet(mockStorage);
+    expect(restored).toBe(rabbyAddr);
+    expect(
+      resolveActiveKeeperWallet({
+        wallets: [embeddedWallet, rabbyWallet],
+        selectedAddress: restored,
+        userHasEmbeddedWallet: true,
+      }),
+    ).toBe(rabbyWallet);
+
+    // Clearing selection restores embedded-first priority.
+    persistSelectedWallet(null, mockStorage);
+    expect(readPersistedSelectedWallet(mockStorage)).toBeNull();
+    expect(
+      resolveActiveKeeperWallet({
+        wallets: [rabbyWallet, embeddedWallet],
+        selectedAddress: null,
+        userHasEmbeddedWallet: true,
+      }),
+    ).toBe(embeddedWallet);
   });
 });

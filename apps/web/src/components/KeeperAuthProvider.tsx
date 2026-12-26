@@ -1,11 +1,13 @@
 import {
   PrivyProvider,
+  useConnectWallet,
+  useLogin,
   usePrivy,
   useWallets,
   type ConnectedWallet,
   type PrivyClientConfig,
 } from '@privy-io/react-auth';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { getAddress } from 'viem';
 import { baseSepolia } from 'viem/chains';
 import {
@@ -23,6 +25,94 @@ import {
 } from '../services/keeperAccount.js';
 
 const EVM_ADDRESS_REGEX = /^0x[a-fA-F0-9]{40}$/;
+
+export const KEEPER_SELECTED_WALLET_STORAGE_KEY = 'qm_keeper_selected_wallet';
+
+export function isPrivyEmbeddedWallet(wallet: {
+  walletClientType?: string | undefined;
+  connectorType?: string | undefined;
+}): boolean {
+  return (
+    wallet.walletClientType === 'privy' ||
+    wallet.walletClientType === 'privy-v2' ||
+    wallet.connectorType === 'embedded'
+  );
+}
+
+export function readPersistedSelectedWallet(
+  storage?: Pick<Storage, 'getItem'> | null,
+): `0x${string}` | null {
+  try {
+    const target = storage ?? (typeof window !== 'undefined' ? window.sessionStorage : null);
+    if (target === null) {
+      return null;
+    }
+    const raw = target.getItem(KEEPER_SELECTED_WALLET_STORAGE_KEY);
+    if (raw === null || !EVM_ADDRESS_REGEX.test(raw.trim())) {
+      return null;
+    }
+    return getAddress(raw.trim());
+  } catch {
+    return null;
+  }
+}
+
+export function persistSelectedWallet(
+  address: `0x${string}` | null,
+  storage?: Pick<Storage, 'setItem' | 'removeItem'> | null,
+): void {
+  try {
+    const target = storage ?? (typeof window !== 'undefined' ? window.sessionStorage : null);
+    if (target === null) {
+      return;
+    }
+    if (address === null) {
+      target.removeItem(KEEPER_SELECTED_WALLET_STORAGE_KEY);
+    } else {
+      target.setItem(KEEPER_SELECTED_WALLET_STORAGE_KEY, getAddress(address));
+    }
+  } catch {
+    // Ignore storage access errors (e.g. private browsing restrictions).
+  }
+}
+
+/**
+ * Strictly prefers the user's explicit selection (persisted in sessionStorage),
+ * then defaults to the Privy embedded wallet so a pre-authorized browser extension
+ * on localhost never silently hijacks an Email / Google / Apple Keeper session.
+ */
+export function resolveActiveKeeperWallet<
+  T extends {
+    address: string;
+    walletClientType?: string | undefined;
+    connectorType?: string | undefined;
+  },
+>(params: {
+  wallets: readonly T[];
+  selectedAddress: `0x${string}` | null;
+  userHasEmbeddedWallet?: boolean;
+}): T | null {
+  const { wallets, selectedAddress, userHasEmbeddedWallet } = params;
+  if (wallets.length === 0) {
+    return null;
+  }
+  if (selectedAddress !== null) {
+    const matched = wallets.find(
+      (w) => w.address.toLowerCase() === selectedAddress.toLowerCase(),
+    );
+    if (matched !== undefined) {
+      return matched;
+    }
+  }
+  const embedded = wallets.find((w) => isPrivyEmbeddedWallet(w));
+  if (embedded !== undefined) {
+    return embedded;
+  }
+  if (userHasEmbeddedWallet === true) {
+    return null;
+  }
+  return wallets[0] ?? null;
+}
 
 function buildPrivyConfig(): PrivyClientConfig {
   return {
@@ -48,7 +138,7 @@ function toWalletOption(wallet: ConnectedWallet): KeeperWalletOption {
   const checksummed = getAddress(wallet.address);
   return {
     address: checksummed,
-    walletType: wallet.walletClientType === 'privy' ? 'embedded' : 'external',
+    walletType: isPrivyEmbeddedWallet(wallet) ? 'embedded' : 'external',
     walletClientType: wallet.walletClientType,
     chainId: parseWalletChainId(wallet.chainId),
   };
@@ -61,8 +151,61 @@ function PrivySessionBridge({
   rpcUrl: string;
   children: ReactNode;
 }) {
-  const { ready, authenticated, login, logout, connectWallet } = usePrivy();
+  const { ready, authenticated, user, logout } = usePrivy();
   const { wallets: rawWallets, ready: walletsReady } = useWallets();
+
+  const [selectedAddress, setSelectedAddress] = useState<`0x${string}` | null>(() =>
+    readPersistedSelectedWallet(),
+  );
+
+  const applyExplicitSelection = useCallback((address: `0x${string}` | null) => {
+    persistSelectedWallet(address);
+    setSelectedAddress(address);
+  }, []);
+
+  const { login } = useLogin({
+    onComplete: ({ loginMethod, loginAccount, wasAlreadyAuthenticated }) => {
+      if (wasAlreadyAuthenticated) {
+        return; // Preserve explicit sessionStorage choice across route navigation.
+      }
+      if (
+        loginMethod === 'siwe' &&
+        loginAccount !== null &&
+        loginAccount.type === 'wallet' &&
+        EVM_ADDRESS_REGEX.test(loginAccount.address)
+      ) {
+        applyExplicitSelection(getAddress(loginAccount.address));
+      } else {
+        applyExplicitSelection(null);
+      }
+    },
+  });
+
+  const { connectWallet } = useConnectWallet({
+    onSuccess: ({ wallet }) => {
+      if (wallet.type === 'ethereum' && EVM_ADDRESS_REGEX.test(wallet.address)) {
+        applyExplicitSelection(getAddress(wallet.address));
+      }
+    },
+  });
+
+  // Clear persisted wallet selection whenever the session transitions to signed out.
+  useEffect(() => {
+    if (ready && !authenticated && selectedAddress !== null) {
+      applyExplicitSelection(null);
+    }
+  }, [ready, authenticated, selectedAddress, applyExplicitSelection]);
+
+  const userHasEmbeddedWallet = useMemo(
+    () =>
+      user?.linkedAccounts.some(
+        (acct) =>
+          acct.type === 'wallet' &&
+          acct.chainType === 'ethereum' &&
+          isPrivyEmbeddedWallet(acct),
+      ) ?? false,
+    [user],
+  );
 
   const ethereumWallets = useMemo(
     () =>
@@ -72,43 +215,22 @@ function PrivySessionBridge({
     [rawWallets],
   );
 
-  const walletOptions = useMemo(
-    () => ethereumWallets.map(toWalletOption),
-    [ethereumWallets],
+  const walletOptions = useMemo(() => {
+    const options = ethereumWallets.map(toWalletOption);
+    const embedded = options.filter((w) => w.walletType === 'embedded');
+    const external = options.filter((w) => w.walletType !== 'embedded');
+    return [...embedded, ...external];
+  }, [ethereumWallets]);
+
+  const activePrivyWallet = useMemo<ConnectedWallet | null>(
+    () =>
+      resolveActiveKeeperWallet({
+        wallets: ethereumWallets,
+        selectedAddress,
+        userHasEmbeddedWallet,
+      }),
+    [ethereumWallets, selectedAddress, userHasEmbeddedWallet],
   );
-
-  const [selectedAddress, setSelectedAddress] = useState<`0x${string}` | null>(null);
-  const seenAddressesRef = useRef<Set<string>>(new Set());
-
-  // Automatically select a newly connected account (e.g. after connectExternalWallet()).
-  useEffect(() => {
-    const currentKeys = new Set(walletOptions.map((w) => w.address.toLowerCase()));
-    const prevKeys = seenAddressesRef.current;
-
-    if (prevKeys.size > 0) {
-      const newlyAdded = walletOptions.find((w) => !prevKeys.has(w.address.toLowerCase()));
-      if (newlyAdded !== undefined) {
-        setSelectedAddress(newlyAdded.address);
-      }
-    }
-
-    seenAddressesRef.current = currentKeys;
-  }, [walletOptions]);
-
-  const activePrivyWallet = useMemo<ConnectedWallet | null>(() => {
-    if (ethereumWallets.length === 0) {
-      return null;
-    }
-    if (selectedAddress !== null) {
-      const matched = ethereumWallets.find(
-        (w) => w.address.toLowerCase() === selectedAddress.toLowerCase(),
-      );
-      if (matched !== undefined) {
-        return matched;
-      }
-    }
-    return ethereumWallets[0] ?? null;
-  }, [ethereumWallets, selectedAddress]);
 
   const activeOption = useMemo<KeeperWalletOption | null>(() => {
     if (activePrivyWallet === null) {
@@ -117,9 +239,12 @@ function PrivySessionBridge({
     return toWalletOption(activePrivyWallet);
   }, [activePrivyWallet]);
 
-  const selectWallet = useCallback((address: `0x${string}`) => {
-    setSelectedAddress(getAddress(address));
-  }, []);
+  const selectWallet = useCallback(
+    (address: `0x${string}`) => {
+      applyExplicitSelection(getAddress(address));
+    },
+    [applyExplicitSelection],
+  );
 
   const signIn = useCallback(() => {
     login();
@@ -151,13 +276,16 @@ function PrivySessionBridge({
   }, [activePrivyWallet]);
 
   const signOut = useCallback(async () => {
-    setSelectedAddress(null);
+    applyExplicitSelection(null);
     await logout();
-  }, [logout]);
+  }, [applyExplicitSelection, logout]);
 
   const session = useMemo<KeeperSession>(
     () => ({
-      ready: ready && walletsReady,
+      ready:
+        ready &&
+        walletsReady &&
+        (!authenticated || !userHasEmbeddedWallet || activePrivyWallet !== null),
       authenticated,
       authProvider: 'privy',
       activeAddress: authenticated ? (activeOption?.address ?? null) : null,
@@ -177,6 +305,8 @@ function PrivySessionBridge({
       ready,
       walletsReady,
       authenticated,
+      userHasEmbeddedWallet,
+      activePrivyWallet,
       activeOption,
       walletOptions,
       signIn,

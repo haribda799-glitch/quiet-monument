@@ -36,8 +36,9 @@ export interface DraftSealedMeta {
   edition: number;
   status: 'ACTIVE' | 'SEALED';
   primaryUri: string;
+  primaryGatewayUrl?: string;
   mirrorUri: string;
-  mirrorStatus: 'mirrored' | 'pending';
+  mirrorStatus: 'mirrored' | 'pending' | 'not-synced';
   contentHash: `0x${string}`;
   coGuardian: `0x${string}`;
   sealedAtIso: string;

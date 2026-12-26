@@ -17,7 +17,7 @@ export function SunlitCanvas({
 }: SunlitCanvasProps) {
   const layoutClass = lockedViewport
     ? 'h-[100dvh] overflow-hidden'
-    : 'min-h-[100dvh] overflow-x-hidden';
+    : 'min-h-[100dvh] overflow-x-clip';
 
   return (
     <div

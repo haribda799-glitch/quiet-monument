@@ -41,16 +41,16 @@ export function EntryCover() {
         <div className="flex flex-wrap items-center justify-center gap-gutter-md">
           <AppLink
             to="/workspace"
-            className="inline-flex items-center justify-center bg-light-on-surface text-light-on-primary hover:bg-light-on-surface/90 rounded-full px-gutter-lg py-gutter-sm transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+            className="qm-btn-primary rounded-full px-6"
           >
-            <span className="font-label text-label-lg">Create a Monument</span>
+            Create a Monument
           </AppLink>
 
           <AppLink
             to="/example"
-            className="inline-flex items-center justify-center border border-light-outline hover:border-light-on-surface-variant rounded-full px-gutter-lg py-gutter-sm text-light-on-surface transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+            className="qm-btn-secondary rounded-full px-6"
           >
-            <span className="font-label text-label-lg">View an Example</span>
+            View an Example
           </AppLink>
         </div>
       </main>

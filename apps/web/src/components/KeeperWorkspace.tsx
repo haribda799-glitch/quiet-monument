@@ -44,8 +44,11 @@ import {
 } from '../services/draftStore.js';
 import { MonumentView } from './MonumentView.js';
 import { SunlitCanvas } from './SunlitCanvas.js';
+import { TestnetBanner } from './TestnetBanner.js';
 
 type EditorSection = 'cover' | 'stories' | 'photos' | 'links';
+
+const NOTE_SOFT_LIMIT = 120;
 
 function formatByteSize(bytes: number): string {
   if (bytes < 1024) {
@@ -62,6 +65,16 @@ function formatDuration(sec: number): string {
   const mins = Math.floor(whole / 60);
   const rem = whole % 60;
   return `${mins}:${String(rem).padStart(2, '0')}`;
+}
+
+function formatSavedTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
 }
 
 function triggerFileDownload(bytes: Uint8Array, filename: string, mime: string): void {
@@ -103,6 +116,71 @@ async function detectAudioDurationSec(bytes: Uint8Array, mime: string): Promise<
   }
 }
 
+function WarningIcon() {
+  return (
+    <svg
+      className="w-4 h-4 shrink-0 mt-0.5 text-[#8A2C17]"
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M8 2.2L14 13H2L8 2.2Z"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+      <path d="M8 6.2V9.3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      <circle cx="8" cy="11.4" r="0.8" fill="currentColor" />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M3.5 8.5L6.5 11.5L12.5 4.5"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function ChevronDownIcon({ open = false }: { open?: boolean }) {
+  return (
+    <svg
+      className={`w-4 h-4 shrink-0 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M4 6L8 10L12 6"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function FieldError({ id, message }: { id?: string; message?: string }) {
+  if (message === undefined || message.length === 0) {
+    return null;
+  }
+  return (
+    <p id={id} role="alert" className="flex items-start gap-1.5 text-[13px] leading-snug text-[#8A2C17]">
+      <WarningIcon />
+      <span>{message}</span>
+    </p>
+  );
+}
+
 export function KeeperWorkspace() {
   const search = useLocationSearch();
   const requestedDraftId = useMemo(() => {
@@ -123,16 +201,51 @@ export function KeeperWorkspace() {
   const [loading, setLoading] = useState(true);
   const [activeSection, setActiveSection] = useState<EditorSection>('cover');
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [lastSavedIso, setLastSavedIso] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [previewMode, setPreviewMode] = useState(false);
   const [portraitDragOver, setPortraitDragOver] = useState(false);
   const [voiceDragOver, setVoiceDragOver] = useState(false);
+  const [draftMenuOpen, setDraftMenuOpen] = useState(false);
+  const [keeperMenuOpen, setKeeperMenuOpen] = useState(false);
 
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const portraitInputRef = useRef<HTMLInputElement | null>(null);
   const voiceInputRef = useRef<HTMLInputElement | null>(null);
   const photoAddInputRef = useRef<HTMLInputElement | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const draftMenuRef = useRef<HTMLDivElement | null>(null);
+  const keeperMenuRef = useRef<HTMLDivElement | null>(null);
+
+  // Close top-bar dropdowns on outside click or Escape
+  useEffect(() => {
+    if (!draftMenuOpen && !keeperMenuOpen) return;
+
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (draftMenuOpen && draftMenuRef.current !== null && !draftMenuRef.current.contains(target)) {
+        setDraftMenuOpen(false);
+      }
+      if (keeperMenuOpen && keeperMenuRef.current !== null && !keeperMenuRef.current.contains(target)) {
+        setKeeperMenuOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setDraftMenuOpen(false);
+        setKeeperMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [draftMenuOpen, keeperMenuOpen]);
 
   // Load Family Shelf on mount or when ?draft=<id> changes
   useEffect(() => {
@@ -147,6 +260,7 @@ export function KeeperWorkspace() {
         if (cancelled) return;
         setShelf([fresh]);
         setActiveDraft(fresh);
+        setLastSavedIso(fresh.updatedAtIso);
         setLoading(false);
         return;
       }
@@ -156,15 +270,20 @@ export function KeeperWorkspace() {
         const match = existing.find((d) => d.id === requestedDraftId) ?? (await getDraft(requestedDraftId));
         if (!cancelled && match !== null) {
           setActiveDraft(match);
+          setLastSavedIso(match.updatedAtIso);
           setLoading(false);
           return;
         }
       }
       setActiveDraft((prev) => {
-        if (prev !== null && existing.some((d) => d.id === prev.id)) {
-          return prev;
+        const next =
+          prev !== null && existing.some((d) => d.id === prev.id)
+            ? prev
+            : (existing[0] ?? null);
+        if (next !== null) {
+          setLastSavedIso(next.updatedAtIso);
         }
-        return existing[0] ?? null;
+        return next;
       });
       setLoading(false);
     })();
@@ -220,6 +339,15 @@ export function KeeperWorkspace() {
     return onChainRelics.filter((r) => !localIds.has(r.relicId));
   }, [registry.isSandbox, onChainRelics, shelf]);
 
+  const clearFieldError = useCallback((key: string) => {
+    setFieldErrors((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }, []);
+
   const handleCopyKeeperAddress = async () => {
     if (session.activeAddress === null) return;
     try {
@@ -253,6 +381,7 @@ export function KeeperWorkspace() {
       saveTimerRef.current = null;
     }
     const saved = await saveDraft(nextDraft);
+    setLastSavedIso(saved.updatedAtIso);
     const refreshed = await listDrafts();
     setShelf(refreshed);
     setActiveDraft(saved);
@@ -278,10 +407,10 @@ export function KeeperWorkspace() {
           clearTimeout(saveTimerRef.current);
         }
         if (immediate) {
-          void saveDraft(next);
+          void saveDraft(next).then((saved) => setLastSavedIso(saved.updatedAtIso));
         } else {
           saveTimerRef.current = setTimeout(() => {
-            void saveDraft(next);
+            void saveDraft(next).then((saved) => setLastSavedIso(saved.updatedAtIso));
           }, 260);
         }
         return next;
@@ -337,10 +466,13 @@ export function KeeperWorkspace() {
   }, [photoPreviewUrls]);
 
   const handleNewMonument = async () => {
+    setDraftMenuOpen(false);
     setErrorBanner(null);
+    setFieldErrors({});
     setStatusNotice(null);
     setSelectedRemoteRelic(null);
     const created = await saveDraft(createEmptyDraft());
+    setLastSavedIso(created.updatedAtIso);
     const refreshed = await listDrafts();
     setShelf(refreshed);
     setActiveDraft(created);
@@ -350,17 +482,20 @@ export function KeeperWorkspace() {
 
   const handleSelectShelfItem = async (draftId: string) => {
     setErrorBanner(null);
+    setFieldErrors({});
     setStatusNotice(null);
     setSelectedRemoteRelic(null);
     const loaded = await getDraft(draftId);
     if (loaded !== null) {
       setActiveDraft(loaded);
+      setLastSavedIso(loaded.updatedAtIso);
       navigateTo(`/workspace?draft=${encodeURIComponent(loaded.id)}`);
     }
   };
 
   const handleDeleteDraft = async (draftId: string) => {
     setErrorBanner(null);
+    setFieldErrors({});
     await deleteDraft(draftId);
     let remaining = await listDrafts();
     if (remaining.length === 0) {
@@ -371,6 +506,7 @@ export function KeeperWorkspace() {
     if (activeDraft?.id === draftId) {
       const next = remaining[0]!;
       setActiveDraft(next);
+      setLastSavedIso(next.updatedAtIso);
       navigateTo(`/workspace?draft=${encodeURIComponent(next.id)}`);
     }
   };
@@ -378,13 +514,17 @@ export function KeeperWorkspace() {
   const handlePortraitFile = async (file: File | undefined) => {
     if (file === undefined || activeDraft === null) return;
     if (!file.type.startsWith('image/') && !/\.(jpe?g|png|webp|gif|avif|svg)$/i.test(file.name)) {
-      setErrorBanner('Please select an image file for the Main Portrait.');
+      setFieldErrors((prev) => ({
+        ...prev,
+        portrait: 'Please select an image file (JPG, PNG, or WebP) for the Main Portrait.',
+      }));
       return;
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
     const safeName = sanitizeMediaFilename(file.name, 'portrait.jpg');
     const path = `media/portrait_${safeName}`;
     setErrorBanner(null);
+    clearFieldError('portrait');
     updateDraft(
       (d) => ({
         ...d,
@@ -452,33 +592,37 @@ export function KeeperWorkspace() {
   };
 
   const handleSaveDraftLocally = async () => {
+    setDraftMenuOpen(false);
     if (activeDraft === null) return;
     setErrorBanner(null);
     try {
       const saved = await persistDraftImmediate(activeDraft);
       const { zipBytes, filename } = await exportDraftZipBytes(saved);
       triggerFileDownload(zipBytes, filename, 'application/zip');
-      setStatusNotice(`Draft saved (${filename})`);
-      setTimeout(() => setStatusNotice(null), 3500);
+      setStatusNotice(`Backup exported (${filename})`);
+      setTimeout(() => setStatusNotice(null), 4000);
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'Could not pack .relic-draft.zip.');
     }
   };
 
   const handleImportDraftFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    setDraftMenuOpen(false);
     const file = event.target.files?.[0];
     event.target.value = '';
     if (file === undefined) return;
     setErrorBanner(null);
+    setFieldErrors({});
     try {
       const zipBytes = new Uint8Array(await file.arrayBuffer());
       const imported = await importDraftFromZipBytes(zipBytes);
       const refreshed = await listDrafts();
       setShelf(refreshed);
       setActiveDraft(imported);
+      setLastSavedIso(imported.updatedAtIso);
       setActiveSection('cover');
-      setStatusNotice(`Imported "${imported.fullName}" onto your Family Shelf.`);
-      setTimeout(() => setStatusNotice(null), 3500);
+      setStatusNotice(`Imported "${imported.fullName}"`);
+      setTimeout(() => setStatusNotice(null), 4000);
       navigateTo(`/workspace?draft=${encodeURIComponent(imported.id)}`);
     } catch (err) {
       setErrorBanner(
@@ -487,23 +631,40 @@ export function KeeperWorkspace() {
     }
   };
 
-  const validateDraftForPreviewOrSeal = (draft: KeeperDraft): string | null => {
+  const validateDraftForPreviewOrSeal = (draft: KeeperDraft): {
+    summary: string | null;
+    errors: Record<string, string>;
+    targetSection: EditorSection | null;
+  } => {
+    const errors: Record<string, string> = {};
+    let targetSection: EditorSection | null = null;
+
     if (draft.fullName.trim().length === 0) {
-      return 'Please enter a Full Name on the Monument Cover before continuing.';
+      errors.fullName = 'Please enter a full name for the monument cover.';
+      targetSection ??= 'cover';
     }
     if (draft.portrait === null) {
-      return 'Please upload a Main Portrait on the Monument Cover before continuing.';
+      errors.portrait = 'Please upload a main portrait photograph.';
+      targetSection ??= 'cover';
     }
     if (draft.enableCalendarReminder) {
-      try {
-        if (draft.birthMmdd.trim().length > 0) {
+      if (draft.birthMmdd.trim().length > 0) {
+        try {
           validateMmDd(draft.birthMmdd.trim(), 'Birth Month & Day');
+        } catch (err) {
+          errors.birthMmdd =
+            err instanceof Error ? err.message : 'Use MM-DD format, e.g. 05-14.';
+          targetSection ??= 'cover';
         }
-        if (draft.deathMmdd.trim().length > 0) {
+      }
+      if (draft.deathMmdd.trim().length > 0) {
+        try {
           validateMmDd(draft.deathMmdd.trim(), 'Passing Month & Day');
+        } catch (err) {
+          errors.deathMmdd =
+            err instanceof Error ? err.message : 'Use MM-DD format, e.g. 11-03.';
+          targetSection ??= 'cover';
         }
-      } catch (err) {
-        return err instanceof Error ? err.message : 'Invalid MM-DD calendar date.';
       }
     }
     for (let i = 0; i < draft.links.length; i += 1) {
@@ -511,17 +672,23 @@ export function KeeperWorkspace() {
       try {
         validateHttpUrl(link.url.trim(), `Link ${i + 1}`);
       } catch (err) {
-        return err instanceof Error ? err.message : `Link ${i + 1} has an invalid URL.`;
+        errors[`link:${link.id}`] =
+          err instanceof Error ? err.message : 'Enter a valid https:// or http:// URL.';
+        targetSection ??= 'links';
       }
     }
-    return null;
+
+    const firstMessage = Object.values(errors)[0] ?? null;
+    return { summary: firstMessage, errors, targetSection };
   };
 
   const handlePreviewMonument = async () => {
     if (activeDraft === null) return;
-    const validationErr = validateDraftForPreviewOrSeal(activeDraft);
-    if (validationErr !== null) {
-      setErrorBanner(validationErr);
+    const { summary, errors, targetSection } = validateDraftForPreviewOrSeal(activeDraft);
+    setFieldErrors(errors);
+    if (summary !== null) {
+      setErrorBanner(summary);
+      if (targetSection !== null) setActiveSection(targetSection);
       return;
     }
     setErrorBanner(null);
@@ -531,9 +698,11 @@ export function KeeperWorkspace() {
 
   const handleProceedToSeal = async () => {
     if (activeDraft === null) return;
-    const validationErr = validateDraftForPreviewOrSeal(activeDraft);
-    if (validationErr !== null) {
-      setErrorBanner(validationErr);
+    const { summary, errors, targetSection } = validateDraftForPreviewOrSeal(activeDraft);
+    setFieldErrors(errors);
+    if (summary !== null) {
+      setErrorBanner(summary);
+      if (targetSection !== null) setActiveSection(targetSection);
       return;
     }
     setErrorBanner(null);
@@ -541,7 +710,7 @@ export function KeeperWorkspace() {
     navigateTo(`/seal?draft=${encodeURIComponent(saved.id)}`);
   };
 
-  // Live MonumentView preview mode
+  // Live full-screen MonumentView preview mode
   if (previewMode && activeDraft !== null && portraitPreviewUrl !== null) {
     const { manifest: draftManifest } = draftToArchiveInput(
       activeDraft,
@@ -630,7 +799,7 @@ export function KeeperWorkspace() {
           type="button"
           aria-label="Return to Workspace"
           onClick={() => setPreviewMode(false)}
-          className="fixed top-5 left-5 z-50 inline-flex items-center gap-gutter-xs bg-archival-sheet border border-archival-rule shadow-[0_6px_24px_rgba(30,29,27,0.08)] hover:border-light-on-surface-variant rounded-full px-gutter-md py-gutter-xs font-label text-label-lg text-light-on-surface cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+          className="fixed top-5 left-5 z-50 qm-btn-secondary bg-[#FBF9F4] rounded-full px-4 shadow-[0_6px_24px_rgba(28,26,23,0.1)] cursor-pointer"
         >
           ← Return to Workspace
         </button>
@@ -638,1201 +807,1496 @@ export function KeeperWorkspace() {
     );
   }
 
-  const activeNameLabel =
-    activeDraft !== null && activeDraft.fullName.trim().length > 0
-      ? activeDraft.fullName.trim()
-      : 'Untitled Monument';
-  const activeStageLabel =
-    activeDraft?.sealedMeta !== undefined
-      ? `Edition ${activeDraft.sealedMeta.edition}`
-      : 'Draft';
+  const coverReady =
+    activeDraft !== null &&
+    activeDraft.fullName.trim().length > 0 &&
+    activeDraft.portrait !== null;
+  const savedTimeLabel = lastSavedIso !== null ? formatSavedTime(lastSavedIso) : '';
+  const autosaveLabel =
+    statusNotice ??
+    (savedTimeLabel.length > 0
+      ? `Saved on this device · ${savedTimeLabel}`
+      : 'Saved on this device');
+
+  const previewDatesLabel = (() => {
+    if (activeDraft === null) return '';
+    const born = activeDraft.birthDateDisplay.trim();
+    const passed = activeDraft.deathDateDisplay.trim();
+    if (born.length > 0 && passed.length > 0) return `${born} — ${passed}`;
+    return born || passed;
+  })();
+
+  const previewDrawerLinks = (() => {
+    if (activeDraft === null) return ['Ownership Deed'];
+    const labels: string[] = [];
+    if (activeDraft.stories.length > 0) labels.push('Stories');
+    if (activeDraft.photos.length > 0) labels.push('Photos');
+    if (activeDraft.links.length > 0) labels.push('Links');
+    labels.push('Ownership Deed');
+    return labels;
+  })();
 
   return (
-    <SunlitCanvas className="px-gutter-lg sm:px-gutter-2xl py-gutter-lg">
-      {/* 1. CALM TOP BAR */}
-      <header className="relative z-10 w-full max-w-[1140px] mx-auto flex flex-wrap items-center justify-between gap-gutter-md border-b border-light-outline pb-gutter-md mb-gutter-xl">
-        <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-gutter-sm text-light-on-surface-variant">
+    <SunlitCanvas className="!justify-start !items-stretch bg-[#F5F0E6] text-[#1C1A17]">
+      {/* Hidden file input used by Draft dropdown menu */}
+      <input
+        ref={importInputRef}
+        type="file"
+        accept=".zip,.relic-draft.zip,application/zip"
+        className="hidden"
+        onChange={(e) => void handleImportDraftFile(e)}
+      />
+
+      {/* Slim high-contrast environment strip */}
+      <TestnetBanner isSandbox={registry.isSandbox} />
+
+      {/* 1. CLEAN SINGLE-ROW TOP BAR */}
+      <header className="relative z-20 w-full min-h-[64px] bg-[#FBF9F4] border-b border-[#D9D0BE] px-4 sm:px-6 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 min-w-0">
           <AppLink
             to="/"
-            className="font-display text-[18px] text-light-on-surface hover:text-light-primary transition-colors mr-gutter-xs"
+            className="font-display wordmark-serif text-[#1C1A17] hover:text-[#7A4E2D] transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D]"
           >
             Quiet Monument
           </AppLink>
-          <span aria-hidden="true" className="font-label text-label-sm">
-            ·
+          <span
+            aria-live="polite"
+            className="font-body text-[14px] text-[#5A5247] tabular-nums truncate"
+          >
+            {autosaveLabel}
           </span>
-          <span className="font-label text-label-sm">
-            Family Shelf ({shelf.length + remoteOnlyRelics.length})
-          </span>
-          <span aria-hidden="true" className="font-label text-label-sm">
-            /
-          </span>
-          <span className="font-label text-label-sm text-light-on-surface">
-            {selectedRemoteRelic !== null
-              ? `Archive #${String(selectedRemoteRelic.relicId).padStart(3, '0')} · On-Chain Record`
-              : `${activeNameLabel} · ${activeStageLabel}`}
-          </span>
-          <span className="ml-gutter-xs px-1.5 py-0.5 border border-archival-rule bg-archival-sheet rounded-sm font-label text-[10px] tracking-[0.12em] uppercase text-light-on-surface-variant">
-            {registry.isSandbox ? 'LOCAL SANDBOX' : 'BASE SEPOLIA · LOCAL STORAGE'}
-          </span>
-        </nav>
+        </div>
 
-        <div className="flex flex-wrap items-center gap-gutter-md">
-          {!registry.isSandbox && session.authProvider === 'privy' && (
-            <div className="flex flex-wrap items-center gap-gutter-sm">
-              {!session.ready ? (
-                <span className="font-label text-label-sm text-light-on-surface-variant">
-                  Loading...
-                </span>
-              ) : !session.authenticated || session.activeAddress === null ? (
+        {/* Right: ONLY 4 clear controls */}
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+          {/* 1. Draft ▾ dropdown */}
+          <div ref={draftMenuRef} className="relative">
+            <button
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={draftMenuOpen}
+              onClick={() => {
+                setKeeperMenuOpen(false);
+                setDraftMenuOpen((open) => !open);
+              }}
+              className="qm-btn-ghost rounded-lg px-3 cursor-pointer"
+            >
+              <span>Draft</span>
+              <ChevronDownIcon open={draftMenuOpen} />
+            </button>
+
+            {draftMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Draft actions"
+                className="absolute right-0 mt-2 w-72 bg-[#FBF9F4] border border-[#8C8272] rounded-xl shadow-[0_14px_34px_rgba(28,26,23,0.12)] p-1.5 z-40"
+              >
                 <button
                   type="button"
-                  onClick={() => session.signIn()}
-                  className="font-label text-label-sm text-light-on-surface-variant hover:text-light-on-surface underline underline-offset-4 transition-colors cursor-pointer"
+                  role="menuitem"
+                  onClick={() => void handleSaveDraftLocally()}
+                  className="w-full text-left px-3 py-2.5 min-h-[44px] rounded-lg font-body text-[14px] text-[#1C1A17] hover:bg-[#EFEAE0] transition-colors cursor-pointer"
                 >
-                  Sign in as Keeper
+                  Export Backup (.relic-draft.zip)
                 </button>
-              ) : (
-                <>
-                  <div className="inline-flex items-center gap-gutter-xs bg-archival-sheet border border-archival-rule rounded-full px-gutter-md py-1">
-                    <span className="font-label text-label-sm text-light-on-surface tabular-nums">
-                      {formatShortAddress(session.activeAddress)}
-                    </span>
-                    <span className="text-light-on-surface-variant" aria-hidden="true">
-                      ·
-                    </span>
-                    <span className="font-label text-[10px] uppercase tracking-[0.08em] text-light-on-surface-variant">
-                      {session.activeWalletType === 'embedded'
-                        ? 'Embedded Account'
-                        : 'External Account'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyKeeperAddress()}
-                      className="ml-1 font-label text-[10px] uppercase tracking-[0.08em] text-light-on-surface-variant hover:text-light-on-surface underline underline-offset-2 cursor-pointer"
-                    >
-                      {copiedAddress ? 'Copied' : 'Copy'}
-                    </button>
-                  </div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setDraftMenuOpen(false);
+                    importInputRef.current?.click();
+                  }}
+                  className="w-full text-left px-3 py-2.5 min-h-[44px] rounded-lg font-body text-[14px] text-[#1C1A17] hover:bg-[#EFEAE0] transition-colors cursor-pointer"
+                >
+                  Import Backup (.relic-draft.zip)
+                </button>
+                <div className="my-1 border-t border-[#D9D0BE]" aria-hidden="true" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void handleNewMonument()}
+                  className="w-full text-left px-3 py-2.5 min-h-[44px] rounded-lg font-body text-[14px] font-medium text-[#1C1A17] hover:bg-[#EFEAE0] transition-colors cursor-pointer"
+                >
+                  New Monument
+                </button>
+              </div>
+            )}
+          </div>
 
-                  {session.wallets.length > 1 && (
-                    <select
-                      aria-label="Active signing account"
-                      value={session.activeAddress}
-                      onChange={(e) => session.selectWallet(e.target.value as `0x${string}`)}
-                      className="bg-archival-sheet border border-archival-rule rounded-sm px-2 py-1 font-label text-[11px] text-light-on-surface focus:outline-none focus:ring-1 focus:ring-sage"
-                    >
-                      {session.wallets.map((w) => (
-                        <option key={w.address} value={w.address}>
-                          {formatShortAddress(w.address)} ·{' '}
-                          {w.walletType === 'embedded' ? 'Embedded' : 'External'}
-                        </option>
-                      ))}
-                    </select>
-                  )}
+          {/* 2. Keeper ▾ dropdown (or Sign in when signed out on Base Sepolia) */}
+          {!registry.isSandbox &&
+          session.authProvider === 'privy' &&
+          session.ready &&
+          (!session.authenticated || session.activeAddress === null) ? (
+            <button
+              type="button"
+              onClick={() => session.signIn()}
+              className="qm-btn-ghost rounded-lg px-3 cursor-pointer"
+            >
+              Sign in
+            </button>
+          ) : (
+            <div ref={keeperMenuRef} className="relative">
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={keeperMenuOpen}
+                onClick={() => {
+                  setDraftMenuOpen(false);
+                  setKeeperMenuOpen((open) => !open);
+                }}
+                className="qm-btn-ghost rounded-lg px-3 cursor-pointer"
+              >
+                <span>Keeper</span>
+                {!registry.isSandbox && session.authenticated && !session.isOnTargetChain && (
+                  <span
+                    className="w-2 h-2 rounded-full bg-[#C47A3B]"
+                    aria-label="Wrong network"
+                  />
+                )}
+                <ChevronDownIcon open={keeperMenuOpen} />
+              </button>
 
-                  {!session.isOnTargetChain && (
-                    <button
-                      type="button"
-                      disabled={isSwitchingChain}
-                      onClick={() => void handleSwitchToBaseSepolia()}
-                      className="font-label text-label-sm text-amber-text hover:text-light-on-surface underline underline-offset-4 transition-colors cursor-pointer"
-                    >
-                      {isSwitchingChain ? 'Switching...' : 'Switch to Base Sepolia'}
-                    </button>
-                  )}
+              {keeperMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Keeper account menu"
+                  className="absolute right-0 mt-2 w-72 bg-[#FBF9F4] border border-[#8C8272] rounded-xl shadow-[0_14px_34px_rgba(28,26,23,0.12)] p-3 z-40 flex flex-col gap-3"
+                >
+                  {registry.isSandbox ? (
+                    <div className="flex flex-col gap-1">
+                      <span className="font-body text-[14px] font-semibold text-[#1C1A17]">
+                        Local Sandbox Account
+                      </span>
+                      <p className="font-body text-[13px] text-[#5A5247] leading-relaxed">
+                        Drafts and test deeds are stored locally in this browser.
+                      </p>
+                    </div>
+                  ) : session.authProvider === 'missing-config' ? (
+                    <div className="flex flex-col gap-1">
+                      <span className="font-body text-[14px] font-semibold text-[#1C1A17]">
+                        Sign-in not configured
+                      </span>
+                      <p className="font-body text-[13px] text-[#5A5247] leading-relaxed">
+                        Set <code className="font-label">VITE_PRIVY_APP_ID</code> in{' '}
+                        <code className="font-label">apps/web/.env</code> to connect on Base
+                        Sepolia.
+                      </p>
+                    </div>
+                  ) : !session.ready ? (
+                    <p className="font-body text-[14px] text-[#5A5247]">Checking session...</p>
+                  ) : session.activeAddress !== null ? (
+                    <>
+                      <div className="flex flex-col gap-1">
+                        <span className="font-body text-[13px] font-medium text-[#5A5247]">
+                          {session.activeWalletType === 'embedded'
+                            ? 'Embedded Account'
+                            : 'External Account'}
+                        </span>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-label text-[13px] text-[#1C1A17] tabular-nums">
+                            {formatShortAddress(session.activeAddress)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyKeeperAddress()}
+                            className="font-body text-[13px] font-medium text-[#7A4E2D] hover:underline underline-offset-4 cursor-pointer"
+                          >
+                            {copiedAddress ? 'Copied' : 'Copy address'}
+                          </button>
+                        </div>
+                      </div>
 
-                  <button
-                    type="button"
-                    onClick={() => session.connectExternalWallet()}
-                    className="font-body text-body-md text-light-on-surface-variant hover:text-light-on-surface transition-colors cursor-pointer"
-                  >
-                    Use External Account
-                  </button>
+                      {session.wallets.length > 1 && (
+                        <label className="flex flex-col gap-1 pt-2 border-t border-[#D9D0BE]">
+                          <span className="font-body text-[13px] font-medium text-[#5A5247]">
+                            Active signing account
+                          </span>
+                          <select
+                            value={session.activeAddress}
+                            onChange={(e) =>
+                              session.selectWallet(e.target.value as `0x${string}`)
+                            }
+                            className="qm-select font-label text-[13px] py-2 min-h-[40px]"
+                          >
+                            {session.wallets.map((w) => (
+                              <option key={w.address} value={w.address}>
+                                {formatShortAddress(w.address)} ·{' '}
+                                {w.walletType === 'embedded' ? 'Embedded' : 'External'}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
 
-                  <button
-                    type="button"
-                    onClick={() => void session.signOut()}
-                    className="font-body text-body-md text-light-on-surface-variant hover:text-light-on-surface transition-colors cursor-pointer"
-                  >
-                    Sign Out
-                  </button>
-                </>
+                      <div className="pt-2 border-t border-[#D9D0BE] flex flex-col gap-1">
+                        {!session.isOnTargetChain && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            disabled={isSwitchingChain}
+                            onClick={() => {
+                              setKeeperMenuOpen(false);
+                              void handleSwitchToBaseSepolia();
+                            }}
+                            className="w-full text-left px-2.5 py-2 min-h-[40px] rounded-lg font-body text-[14px] font-medium text-[#5C4400] bg-[#FFF1C2] hover:bg-[#F7E5A8] transition-colors cursor-pointer"
+                          >
+                            {isSwitchingChain ? 'Switching...' : 'Switch to Base Sepolia'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setKeeperMenuOpen(false);
+                            session.connectExternalWallet();
+                          }}
+                          className="w-full text-left px-2.5 py-2 min-h-[40px] rounded-lg font-body text-[14px] text-[#1C1A17] hover:bg-[#EFEAE0] transition-colors cursor-pointer"
+                        >
+                          Connect External Account
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setKeeperMenuOpen(false);
+                            void session.signOut();
+                          }}
+                          className="w-full text-left px-2.5 py-2 min-h-[40px] rounded-lg font-body text-[14px] text-[#5A5247] hover:text-[#1C1A17] hover:bg-[#EFEAE0] transition-colors cursor-pointer"
+                        >
+                          Sign Out
+                        </button>
+                      </div>
+                    </>
+                  ) : null}
+                </div>
               )}
             </div>
           )}
-          <input
-            ref={importInputRef}
-            type="file"
-            accept=".zip,.relic-draft.zip,application/zip"
-            className="hidden"
-            onChange={(e) => void handleImportDraftFile(e)}
-          />
-          <button
-            type="button"
-            onClick={() => importInputRef.current?.click()}
-            className="font-body text-body-md text-light-on-surface-variant hover:text-light-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm py-gutter-xs cursor-pointer"
-          >
-            Import Draft
-          </button>
 
-          <button
-            type="button"
-            onClick={() => void handleSaveDraftLocally()}
-            className="font-body text-body-md text-light-on-surface-variant hover:text-light-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm py-gutter-xs cursor-pointer"
-          >
-            {statusNotice ?? 'Save Draft Locally'}
-          </button>
-
+          {/* 3. Preview secondary outlined pill */}
           <button
             type="button"
             onClick={() => void handlePreviewMonument()}
-            className="inline-flex items-center justify-center border border-light-outline hover:border-light-on-surface-variant rounded-full px-gutter-md py-gutter-xs text-light-on-surface transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage cursor-pointer"
+            className="qm-btn-secondary rounded-full px-4 cursor-pointer"
           >
-            <span className="font-label text-label-lg">Preview Monument</span>
+            Preview
           </button>
 
+          {/* 4. Review & Seal primary ink pill */}
           <button
             type="button"
             onClick={() => void handleProceedToSeal()}
-            className="inline-flex items-center justify-center bg-light-on-surface text-light-on-primary hover:bg-light-on-surface/90 rounded-full px-gutter-md py-gutter-xs transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage cursor-pointer"
+            className="qm-btn-primary rounded-full px-5 cursor-pointer"
           >
-            <span className="font-label text-label-lg">Proceed to Seal</span>
+            Review &amp; Seal
           </button>
         </div>
       </header>
 
-      {/* 2-COLUMN EDITORIAL WORKSPACE */}
-      <div className="relative z-10 w-full max-w-[1140px] mx-auto flex-1 flex flex-col md:flex-row items-start gap-gutter-2xl pb-gutter-2xl">
-        {/* 2. LEFT NARROW RAIL (250px) */}
+      {/* 3-COLUMN ARCHITECTURAL WORKSPACE */}
+      <div className="relative z-10 w-full flex-1 flex flex-col md:flex-row items-stretch">
+        {/* ANCHORED LEFT SIDEBAR (272px) */}
         <aside
-          aria-label="Family shelf and sections"
-          className="w-full md:w-[250px] shrink-0 flex flex-col gap-gutter-lg"
+          aria-label="Monuments and sections"
+          className="w-full md:w-[272px] shrink-0 bg-[#EFEAE0]/70 border-b md:border-b-0 md:border-r border-[#D9D0BE] p-5 flex flex-col"
         >
-          {/* FAMILY SHELF */}
-          <div className="flex flex-col gap-gutter-sm">
-            <p className="font-label text-label-sm uppercase text-light-on-surface-variant">
-              FAMILY SHELF
-            </p>
-            <ul className="flex flex-col gap-gutter-xs">
+          {/* Layer 1: Monuments (Family Shelf switcher) */}
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between px-1">
+              <span className="font-body text-[13px] font-semibold text-[#5A5247]">
+                Monuments
+              </span>
+              <span className="font-body text-[13px] text-[#5A5247] tabular-nums">
+                {shelf.length + remoteOnlyRelics.length}
+              </span>
+            </div>
+
+            <ul className="flex flex-col gap-2">
               {shelf.map((item) => {
                 const isSelected = selectedRemoteRelic === null && activeDraft?.id === item.id;
-                const label = item.fullName.trim().length > 0 ? item.fullName.trim() : 'Untitled Monument';
+                const displayName =
+                  item.fullName.trim().length > 0 ? item.fullName.trim() : 'Untitled monument';
                 const stage =
                   item.sealedMeta !== undefined
                     ? `Edition ${item.sealedMeta.edition}`
                     : 'Draft';
+                const dates =
+                  item.birthDateDisplay.trim() || item.deathDateDisplay.trim()
+                    ? `${item.birthDateDisplay.trim()}${item.birthDateDisplay.trim() && item.deathDateDisplay.trim() ? ' — ' : ''}${item.deathDateDisplay.trim()}`
+                    : '';
+                const subtitle = dates.length > 0 ? `${dates} · ${stage}` : stage;
+
                 return (
-                  <li key={item.id} className="group flex items-center gap-gutter-xs">
+                  <li key={item.id} className="group relative flex items-stretch">
                     <button
                       type="button"
                       onClick={() => void handleSelectShelfItem(item.id)}
-                      className={`flex-1 text-left px-gutter-sm py-gutter-xs rounded-sm font-body text-body-md transition-colors cursor-pointer truncate ${
+                      className={`w-full text-left rounded-lg px-3.5 py-2.5 pr-9 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] ${
                         isSelected
-                          ? 'bg-light-surface-container text-light-on-surface'
-                          : 'text-light-on-surface-variant hover:text-light-on-surface'
+                          ? 'bg-[#FBF9F4] border-[#8C8272] shadow-[0_1px_3px_rgba(28,26,23,0.06)]'
+                          : 'bg-transparent border-transparent hover:bg-[#E5DEC9]/55'
                       }`}
                     >
-                      {label} · {stage}
+                      <span className="block font-body text-[15px] font-medium text-[#1C1A17] leading-snug line-clamp-2 break-words">
+                        {displayName}
+                      </span>
+                      <span className="block font-body text-[13px] text-[#5A5247] mt-0.5 truncate">
+                        {subtitle}
+                      </span>
                     </button>
                     {item.sealedMeta === undefined && (
                       <button
                         type="button"
-                        aria-label={`Delete draft ${label}`}
+                        aria-label={`Delete draft ${displayName}`}
                         onClick={() => void handleDeleteDraft(item.id)}
-                        className="opacity-0 group-hover:opacity-100 focus:opacity-100 px-1.5 py-0.5 font-label text-label-sm text-light-on-surface-variant hover:text-light-on-surface transition-opacity cursor-pointer"
+                        className="absolute top-2 right-2 w-7 h-7 flex items-center justify-center rounded-md text-[#5A5247] hover:text-[#8A2C17] hover:bg-[#FDF2EE] opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
                       >
-                        ×
+                        <span aria-hidden="true" className="text-lg leading-none">
+                          ×
+                        </span>
                       </button>
                     )}
                   </li>
                 );
               })}
+
               {remoteOnlyRelics.map((remote) => {
                 const isSelected = selectedRemoteRelic?.relicId === remote.relicId;
                 const padded = String(remote.relicId).padStart(3, '0');
                 return (
-                  <li key={`remote-${remote.relicId}`} className="flex items-center gap-gutter-xs">
+                  <li key={`remote-${remote.relicId}`}>
                     <button
                       type="button"
                       onClick={() => setSelectedRemoteRelic(remote)}
-                      className={`flex-1 text-left px-gutter-sm py-gutter-xs rounded-sm font-body text-body-md transition-colors cursor-pointer truncate ${
+                      className={`w-full text-left rounded-lg px-3.5 py-2.5 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] ${
                         isSelected
-                          ? 'bg-light-surface-container text-light-on-surface'
-                          : 'text-light-on-surface-variant hover:text-light-on-surface'
+                          ? 'bg-[#FBF9F4] border-[#8C8272] shadow-[0_1px_3px_rgba(28,26,23,0.06)]'
+                          : 'bg-transparent border-transparent hover:bg-[#E5DEC9]/55'
                       }`}
                     >
-                      Archive #{padded} · On-Chain Record (Ed. {remote.edition})
+                      <span className="block font-body text-[15px] font-medium text-[#1C1A17] leading-snug">
+                        Archive #{padded}
+                      </span>
+                      <span className="block font-body text-[13px] text-[#5A5247] mt-0.5">
+                        On-chain record · Edition {remote.edition}
+                      </span>
                     </button>
                   </li>
                 );
               })}
             </ul>
+
             <button
               type="button"
               onClick={() => void handleNewMonument()}
-              className="self-start px-gutter-sm py-gutter-xs text-light-on-surface-variant hover:text-light-on-surface font-label text-label-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm cursor-pointer"
+              className="qm-btn-secondary w-full rounded-lg px-3.5 mt-1 cursor-pointer"
             >
               + New Monument
             </button>
           </div>
 
-          <div className="w-full border-t border-light-outline" aria-hidden="true" />
+          <div className="border-t border-[#D9D0BE] my-5" aria-hidden="true" />
 
-          {/* VISIBLE MONUMENT */}
-          <div className="flex flex-col gap-gutter-sm">
-            <p className="font-label text-label-sm uppercase text-light-on-surface-variant">
-              VISIBLE MONUMENT
-            </p>
-            <button
-              type="button"
-              onClick={() => setActiveSection('cover')}
-              className={`text-left px-gutter-sm py-gutter-xs rounded-sm font-body text-body-md transition-colors cursor-pointer ${
-                activeSection === 'cover'
-                  ? 'bg-light-surface-container text-light-on-surface'
-                  : 'text-light-on-surface-variant hover:text-light-on-surface'
-              }`}
-            >
-              Monument Cover
-            </button>
-          </div>
+          {/* Layer 2: Sections Navigation */}
+          <nav aria-label="Monument sections" className="flex flex-col gap-1.5">
+            <span className="font-body text-[13px] font-semibold text-[#5A5247] px-1 mb-1">
+              Sections
+            </span>
 
-          {/* HIDDEN DRAWERS (OPTIONAL) */}
-          <div className="flex flex-col gap-gutter-sm">
-            <p className="font-label text-label-sm uppercase text-light-on-surface-variant">
-              HIDDEN DRAWERS (OPTIONAL)
-            </p>
-            <ul className="flex flex-col gap-gutter-xs">
-              <li>
+            {(
+              [
+                {
+                  id: 'cover' as const,
+                  label: 'Cover & Voice',
+                  isCover: true,
+                  count: 0,
+                },
+                {
+                  id: 'stories' as const,
+                  label: 'Stories',
+                  isCover: false,
+                  count: activeDraft?.stories.length ?? 0,
+                },
+                {
+                  id: 'photos' as const,
+                  label: 'Photos',
+                  isCover: false,
+                  count: activeDraft?.photos.length ?? 0,
+                },
+                {
+                  id: 'links' as const,
+                  label: 'Links',
+                  isCover: false,
+                  count: activeDraft?.links.length ?? 0,
+                },
+              ]
+            ).map((item) => {
+              const isActive = selectedRemoteRelic === null && activeSection === item.id;
+              return (
                 <button
+                  key={item.id}
                   type="button"
-                  onClick={() => setActiveSection('stories')}
-                  className={`w-full text-left px-gutter-sm py-gutter-xs rounded-sm font-body text-body-md transition-colors cursor-pointer ${
-                    activeSection === 'stories'
-                      ? 'bg-light-surface-container text-light-on-surface'
-                      : 'text-light-on-surface-variant hover:text-light-on-surface'
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={() => {
+                    setSelectedRemoteRelic(null);
+                    setActiveSection(item.id);
+                  }}
+                  className={`w-full min-h-[44px] rounded-lg px-3 flex items-center justify-between gap-2 text-[15px] border-l-[3px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] ${
+                    isActive
+                      ? 'border-[#7A4E2D] bg-[#FBF9F4] font-semibold text-[#1C1A17] shadow-[0_1px_2px_rgba(28,26,23,0.05)]'
+                      : 'border-transparent text-[#1C1A17] font-normal hover:bg-[#E5DEC9]/60'
                   }`}
                 >
-                  Stories ({activeDraft?.stories.length ?? 0})
+                  <span>{item.label}</span>
+                  {item.isCover ? (
+                    coverReady ? (
+                      <span className="inline-flex items-center gap-1 text-[13px] font-medium text-[#4F5B42]">
+                        <CheckIcon />
+                        Ready
+                      </span>
+                    ) : (
+                      <span className="text-[12px] font-medium px-2 py-0.5 rounded-full bg-[#EFEAE0] text-[#5A5247] border border-[#D9D0BE]">
+                        Required
+                      </span>
+                    )
+                  ) : item.count > 0 ? (
+                    <span className="text-[13px] font-medium px-2 py-0.5 rounded-full bg-[#EFEAE0] text-[#1C1A17] tabular-nums">
+                      {item.count}
+                    </span>
+                  ) : (
+                    <span className="text-[12px] font-medium px-2 py-0.5 rounded-full border border-[#8C8272]/60 text-[#5A5247]">
+                      + Add
+                    </span>
+                  )}
                 </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => setActiveSection('photos')}
-                  className={`w-full text-left px-gutter-sm py-gutter-xs rounded-sm font-body text-body-md transition-colors cursor-pointer ${
-                    activeSection === 'photos'
-                      ? 'bg-light-surface-container text-light-on-surface'
-                      : 'text-light-on-surface-variant hover:text-light-on-surface'
-                  }`}
-                >
-                  Photos ({activeDraft?.photos.length ?? 0})
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => setActiveSection('links')}
-                  className={`w-full text-left px-gutter-sm py-gutter-xs rounded-sm font-body text-body-md transition-colors cursor-pointer ${
-                    activeSection === 'links'
-                      ? 'bg-light-surface-container text-light-on-surface'
-                      : 'text-light-on-surface-variant hover:text-light-on-surface'
-                  }`}
-                >
-                  Links ({activeDraft?.links.length ?? 0})
-                </button>
-              </li>
-            </ul>
-          </div>
+              );
+            })}
+          </nav>
         </aside>
 
-        {/* 3. MAIN RIGHT FORM AREA (max-width 640px) */}
-        <main className="w-full max-w-2xl flex flex-col">
-          {!registry.isSandbox && session.authProvider === 'missing-config' && (
-            <div
-              role="status"
-              className="mb-gutter-lg px-gutter-md py-gutter-sm bg-archival-sheet border border-archival-rule rounded-sm font-body text-[14px] text-light-on-surface-variant text-pretty"
-            >
-              Keeper sign-in requires <code className="font-label">VITE_PRIVY_APP_ID</code> in{' '}
-              <code className="font-label">apps/web/.env</code>. Local draft editing and archive
-              backups remain available.
-            </div>
-          )}
-
-          {errorBanner !== null && (
-            <div
-              role="alert"
-              className="mb-gutter-lg px-gutter-md py-gutter-sm bg-[#FBF5EC] border border-amber-stroke rounded-sm font-body text-[14px] text-[#6B3B12]"
-            >
-              {errorBanner}
-            </div>
-          )}
-
-          {loading || (activeDraft === null && selectedRemoteRelic === null) ? (
-            <p className="font-body text-body-md text-light-on-surface-variant">
-              Opening Family Shelf...
-            </p>
-          ) : selectedRemoteRelic !== null ? (
-            <section
-              aria-label="On-chain archive record"
-              className="bg-archival-sheet border border-archival-rule rounded-sm p-gutter-lg flex flex-col gap-gutter-md"
-            >
-              <div className="flex flex-col gap-gutter-xs">
-                <span className="font-label text-label-sm uppercase text-amber-text">
-                  ON-CHAIN REGISTRY RECORD · {formatRelicStatusLabel(selectedRemoteRelic.status).toUpperCase()}
-                </span>
-                <h1 className="font-display text-display-lg-mobile text-light-on-surface">
-                  Archive #{String(selectedRemoteRelic.relicId).padStart(3, '0')} · Edition{' '}
-                  {selectedRemoteRelic.edition}
-                </h1>
-                <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
-                  This Ownership Deed is recorded under your Keeper account on Base Sepolia, while
-                  its local draft files are not stored in this browser yet. Import a saved{' '}
-                  <code className="font-label">.relic-draft.zip</code> backup to edit and publish
-                  future editions here.
-                </p>
+        {/* MAIN EDITOR + STICKY LIVE PREVIEW */}
+        <div className="flex-1 min-w-0 px-5 sm:px-8 lg:px-10 py-8 flex items-start justify-center gap-10">
+          {/* CENTER FORM COLUMN */}
+          <main className="w-full max-w-2xl flex-1 min-w-0 flex flex-col pb-16">
+            {!registry.isSandbox && session.authProvider === 'missing-config' && (
+              <div
+                role="status"
+                className="mb-6 px-4 py-3 bg-[#FBF9F4] border border-[#D9D0BE] rounded-lg font-body text-[14px] text-[#5A5247] text-pretty"
+              >
+                Keeper sign-in requires <code className="font-label">VITE_PRIVY_APP_ID</code> in{' '}
+                <code className="font-label">apps/web/.env</code>. Local draft editing and archive
+                backups remain available.
               </div>
+            )}
 
-              <dl className="border-t border-archival-rule pt-gutter-md flex flex-col gap-gutter-sm">
-                <div>
-                  <dt className="font-label text-label-sm uppercase text-light-on-surface-variant">
-                    PRIMARY ARCHIVE POINTER
-                  </dt>
-                  <dd className="font-label text-label-lg text-light-on-surface break-all">
-                    {selectedRemoteRelic.primaryUri}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="font-label text-label-sm uppercase text-light-on-surface-variant">
-                    MIRROR ARCHIVE POINTER
-                  </dt>
-                  <dd className="font-label text-label-lg text-light-on-surface break-all">
-                    {selectedRemoteRelic.mirrorUri || 'Pending mirror'}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="font-label text-label-sm uppercase text-light-on-surface-variant">
-                    REGISTRY RECORD
-                  </dt>
-                  <dd className="font-label text-label-lg text-light-on-surface break-all">
-                    {registry.registryAddress !== null ? (
-                      <a
-                        href={buildAddressExplorerUrl(
-                          registry.registryAddress,
-                          networkConfig.explorerBaseUrl,
-                        )}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="underline underline-offset-4 hover:text-light-primary transition-colors"
-                      >
-                        Base Sepolia · {formatShortAddress(registry.registryAddress)} ↗
-                      </a>
-                    ) : (
-                      registry.networkLabel
-                    )}
-                  </dd>
-                </div>
-              </dl>
-
-              <div className="border-t border-archival-rule pt-gutter-md flex flex-wrap items-center gap-gutter-md">
-                <AppLink
-                  to={`/r/${selectedRemoteRelic.relicId}`}
-                  className="inline-flex items-center justify-center border border-light-outline hover:border-light-on-surface-variant rounded-full px-gutter-md py-gutter-xs font-label text-label-lg text-light-on-surface transition-colors"
-                >
-                  Open Monument Page
-                </AppLink>
-                <button
-                  type="button"
-                  onClick={() => setSelectedRemoteRelic(null)}
-                  className="font-body text-body-md text-light-on-surface-variant hover:text-light-on-surface transition-colors cursor-pointer"
-                >
-                  Return to Local Draft
-                </button>
+            {errorBanner !== null && (
+              <div
+                role="alert"
+                className="mb-6 px-4 py-3 bg-[#FDF2EE] border border-[#C97A63] rounded-lg flex items-start gap-2.5 font-body text-[14px] text-[#8A2C17]"
+              >
+                <WarningIcon />
+                <span>{errorBanner}</span>
               </div>
-            </section>
-          ) : activeDraft !== null && (
-            <>
-              {/* SECTION 1: MONUMENT COVER */}
-              {activeSection === 'cover' && (
-                <div>
-                  <h1 className="font-display text-display-lg-mobile text-light-on-surface mb-gutter-xs">
-                    Monument Cover
+            )}
+
+            {loading || (activeDraft === null && selectedRemoteRelic === null) ? (
+              <p className="font-body text-[15px] text-[#5A5247]">Opening Family Shelf...</p>
+            ) : selectedRemoteRelic !== null ? (
+              <section
+                aria-label="On-chain archive record"
+                className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-6 flex flex-col gap-5"
+              >
+                <div className="flex flex-col gap-1.5">
+                  <span className="font-body text-[13px] font-semibold text-[#7A4E2D]">
+                    On-chain registry record · {formatRelicStatusLabel(selectedRemoteRelic.status)}
+                  </span>
+                  <h1 className="font-display text-[32px] leading-tight text-[#1C1A17]">
+                    Archive #{String(selectedRemoteRelic.relicId).padStart(3, '0')} · Edition{' '}
+                    {selectedRemoteRelic.edition}
                   </h1>
-                  <p className="font-body text-body-md text-light-on-surface-variant text-pretty mb-gutter-xl">
-                    This is the single calm screen visitors see. Fill in at your own pace — any
-                    language is supported for your entries, and empty optional fields remain
-                    hidden.
+                  <p className="font-body text-[15px] text-[#5A5247] text-pretty">
+                    This Ownership Deed is recorded under your Keeper account on Base Sepolia, while
+                    its local draft files are not stored in this browser yet. Import a saved{' '}
+                    <code className="font-label text-[13px]">.relic-draft.zip</code> backup to edit
+                    and publish future editions here.
                   </p>
+                </div>
 
-                  <form className="flex flex-col gap-gutter-lg" onSubmit={(e) => e.preventDefault()}>
-                    {/* Full Name */}
-                    <div className="flex flex-col gap-gutter-xs">
-                      <label
-                        htmlFor="field-fullname"
-                        className="font-label text-label-sm uppercase text-light-on-surface-variant"
-                      >
-                        Full Name
-                      </label>
-                      <input
-                        id="field-fullname"
-                        type="text"
-                        value={activeDraft.fullName}
-                        placeholder="e.g. Ivan Petrovich Sokolov or Иван Петрович Соколов"
-                        onChange={(e) =>
-                          updateDraft((d) => ({ ...d, fullName: e.target.value }))
-                        }
-                        className="bg-archival-sheet border border-archival-rule w-full rounded-sm px-gutter-md py-gutter-sm font-headline text-body-lg text-light-on-surface focus:outline-none focus:ring-1 focus:ring-sage focus:border-sage"
-                      />
-                    </div>
+                <dl className="border-t border-[#D9D0BE] pt-4 flex flex-col gap-3">
+                  <div>
+                    <dt className="font-body text-[13px] font-medium text-[#5A5247]">
+                      Primary archive pointer
+                    </dt>
+                    <dd className="font-label text-[13px] text-[#1C1A17] break-all mt-0.5">
+                      {selectedRemoteRelic.primaryUri}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="font-body text-[13px] font-medium text-[#5A5247]">
+                      Mirror archive pointer
+                    </dt>
+                    <dd className="font-label text-[13px] text-[#1C1A17] break-all mt-0.5">
+                      {selectedRemoteRelic.mirrorUri || 'Pending mirror'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="font-body text-[13px] font-medium text-[#5A5247]">
+                      Registry record
+                    </dt>
+                    <dd className="font-label text-[13px] text-[#1C1A17] break-all mt-0.5">
+                      {registry.registryAddress !== null ? (
+                        <a
+                          href={buildAddressExplorerUrl(
+                            registry.registryAddress,
+                            networkConfig.explorerBaseUrl,
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="underline underline-offset-4 hover:text-[#7A4E2D] transition-colors"
+                        >
+                          Base Sepolia · {formatShortAddress(registry.registryAddress)} ↗
+                        </a>
+                      ) : (
+                        registry.networkLabel
+                      )}
+                    </dd>
+                  </div>
+                </dl>
 
-                    {/* Born & Passed + .ics toggle */}
-                    <div className="flex flex-col gap-gutter-sm">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
-                        <div className="flex flex-col gap-gutter-xs">
-                          <label
-                            htmlFor="field-born"
-                            className="font-label text-label-sm uppercase text-light-on-surface-variant"
-                          >
-                            Born
-                          </label>
-                          <input
-                            id="field-born"
-                            type="text"
-                            value={activeDraft.birthDateDisplay}
-                            placeholder="1941 or May 14, 1941"
-                            onChange={(e) =>
-                              updateDraft((d) => ({ ...d, birthDateDisplay: e.target.value }))
-                            }
-                            className="bg-archival-sheet border border-archival-rule w-full rounded-sm px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:outline-none focus:ring-1 focus:ring-sage focus:border-sage"
-                          />
-                        </div>
+                <div className="border-t border-[#D9D0BE] pt-4 flex flex-wrap items-center gap-3">
+                  <AppLink
+                    to={`/r/${selectedRemoteRelic.relicId}`}
+                    className="qm-btn-secondary rounded-full px-5"
+                  >
+                    Open Monument Page
+                  </AppLink>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedRemoteRelic(null)}
+                    className="qm-btn-ghost rounded-full px-4 cursor-pointer"
+                  >
+                    Return to Local Draft
+                  </button>
+                </div>
+              </section>
+            ) : activeDraft !== null && (
+              <>
+                {/* SECTION 1: COVER & VOICE */}
+                {activeSection === 'cover' && (
+                  <div>
+                    <h1 className="font-display text-[36px] leading-[42px] tracking-[-0.015em] text-[#1C1A17] mb-2">
+                      Monument Cover
+                    </h1>
+                    <p className="font-body text-[15px] leading-relaxed text-[#5A5247] text-pretty mb-8">
+                      This is the single calm screen visitors see. Fill in at your own pace — any
+                      language is supported for your entries, and empty optional fields stay hidden.
+                    </p>
 
-                        <div className="flex flex-col gap-gutter-xs">
-                          <label
-                            htmlFor="field-passed"
-                            className="font-label text-label-sm uppercase text-light-on-surface-variant"
-                          >
-                            Passed
-                          </label>
-                          <input
-                            id="field-passed"
-                            type="text"
-                            value={activeDraft.deathDateDisplay}
-                            placeholder="2018 or November 3, 2018"
-                            onChange={(e) =>
-                              updateDraft((d) => ({ ...d, deathDateDisplay: e.target.value }))
-                            }
-                            className="bg-archival-sheet border border-archival-rule w-full rounded-sm px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:outline-none focus:ring-1 focus:ring-sage focus:border-sage"
-                          />
-                        </div>
+                    <form className="flex flex-col gap-6" onSubmit={(e) => e.preventDefault()}>
+                      {/* Full Name */}
+                      <div className="flex flex-col gap-1.5">
+                        <label
+                          htmlFor="field-fullname"
+                          className="font-body text-[14px] font-medium text-[#1C1A17]"
+                        >
+                          Full name
+                        </label>
+                        <input
+                          id="field-fullname"
+                          type="text"
+                          value={activeDraft.fullName}
+                          aria-invalid={fieldErrors.fullName !== undefined}
+                          aria-describedby={fieldErrors.fullName ? 'error-fullname' : undefined}
+                          placeholder="e.g. Ivan Petrovich Sokolov or Иван Петрович Соколов"
+                          onChange={(e) => {
+                            clearFieldError('fullName');
+                            updateDraft((d) => ({ ...d, fullName: e.target.value }));
+                          }}
+                          className="qm-input font-body text-[15px] text-[#1C1A17]"
+                        />
+                        <FieldError id="error-fullname" message={fieldErrors.fullName} />
                       </div>
 
-                      <label className="inline-flex items-center gap-gutter-sm cursor-pointer self-start mt-gutter-xs">
-                        <input
-                          type="checkbox"
-                          checked={activeDraft.enableCalendarReminder}
-                          onChange={(e) =>
-                            updateDraft(
-                              (d) => ({ ...d, enableCalendarReminder: e.target.checked }),
-                              true,
-                            )
-                          }
-                          className="rounded-sm border-light-outline text-light-primary focus:ring-sage"
-                        />
-                        <span className="font-body text-body-md text-light-on-surface-variant">
-                          Add exact month &amp; day for calendar reminder (.ics)
-                        </span>
-                      </label>
-
-                      {activeDraft.enableCalendarReminder && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md pt-gutter-xs">
-                          <div className="flex flex-col gap-gutter-xs">
+                      {/* Born & Passed (free-text) + .ics toggle */}
+                      <div className="flex flex-col gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div className="flex flex-col gap-1.5">
                             <label
-                              htmlFor="field-birth-mmdd"
-                              className="font-label text-label-sm uppercase text-light-on-surface-variant"
+                              htmlFor="field-born"
+                              className="font-body text-[14px] font-medium text-[#1C1A17]"
                             >
-                              Birth Month &amp; Day (MM-DD)
+                              Born
                             </label>
                             <input
-                              id="field-birth-mmdd"
+                              id="field-born"
                               type="text"
-                              value={activeDraft.birthMmdd}
-                              placeholder="05-14"
+                              value={activeDraft.birthDateDisplay}
+                              placeholder="1941 or May 14, 1941"
                               onChange={(e) =>
-                                updateDraft((d) => ({ ...d, birthMmdd: e.target.value }))
+                                updateDraft((d) => ({ ...d, birthDateDisplay: e.target.value }))
                               }
-                              className="bg-archival-sheet border border-archival-rule w-full rounded-sm px-gutter-md py-gutter-sm font-label text-label-lg text-light-on-surface focus:outline-none focus:ring-1 focus:ring-sage focus:border-sage"
+                              className="qm-input font-body"
                             />
                           </div>
 
-                          <div className="flex flex-col gap-gutter-xs">
+                          <div className="flex flex-col gap-1.5">
                             <label
-                              htmlFor="field-death-mmdd"
-                              className="font-label text-label-sm uppercase text-light-on-surface-variant"
+                              htmlFor="field-passed"
+                              className="font-body text-[14px] font-medium text-[#1C1A17]"
                             >
-                              Passing Month &amp; Day (MM-DD)
+                              Passed
                             </label>
                             <input
-                              id="field-death-mmdd"
+                              id="field-passed"
                               type="text"
-                              value={activeDraft.deathMmdd}
-                              placeholder="11-03"
+                              value={activeDraft.deathDateDisplay}
+                              placeholder="2018 or November 3, 2018"
                               onChange={(e) =>
-                                updateDraft((d) => ({ ...d, deathMmdd: e.target.value }))
+                                updateDraft((d) => ({ ...d, deathDateDisplay: e.target.value }))
                               }
-                              className="bg-archival-sheet border border-archival-rule w-full rounded-sm px-gutter-md py-gutter-sm font-label text-label-lg text-light-on-surface focus:outline-none focus:ring-1 focus:ring-sage focus:border-sage"
+                              className="qm-input font-body"
                             />
                           </div>
                         </div>
-                      )}
-                    </div>
 
-                    {/* One-line Remembrance Note */}
-                    <div className="flex flex-col gap-gutter-xs">
-                      <label
-                        htmlFor="field-note"
-                        className="font-label text-label-sm uppercase text-light-on-surface-variant"
+                        <label className="inline-flex items-center gap-3 min-h-[44px] cursor-pointer self-start select-none">
+                          <input
+                            type="checkbox"
+                            checked={activeDraft.enableCalendarReminder}
+                            onChange={(e) =>
+                              updateDraft(
+                                (d) => ({ ...d, enableCalendarReminder: e.target.checked }),
+                                true,
+                              )
+                            }
+                            className="qm-checkbox"
+                          />
+                          <span className="font-body text-[14px] text-[#1C1A17]">
+                            Add exact month &amp; day for calendar reminder (.ics)
+                          </span>
+                        </label>
+
+                        {activeDraft.enableCalendarReminder && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div className="flex flex-col gap-1.5">
+                              <label
+                                htmlFor="field-birth-mmdd"
+                                className="font-body text-[14px] font-medium text-[#1C1A17]"
+                              >
+                                Birth month &amp; day (MM-DD)
+                              </label>
+                              <input
+                                id="field-birth-mmdd"
+                                type="text"
+                                inputMode="numeric"
+                                value={activeDraft.birthMmdd}
+                                aria-invalid={fieldErrors.birthMmdd !== undefined}
+                                aria-describedby={
+                                  fieldErrors.birthMmdd ? 'error-birth-mmdd' : undefined
+                                }
+                                placeholder="05-14"
+                                onChange={(e) => {
+                                  clearFieldError('birthMmdd');
+                                  updateDraft((d) => ({ ...d, birthMmdd: e.target.value }));
+                                }}
+                                className="qm-input font-body text-[15px] text-[#1C1A17] tabular-nums"
+                              />
+                              <FieldError id="error-birth-mmdd" message={fieldErrors.birthMmdd} />
+                            </div>
+
+                            <div className="flex flex-col gap-1.5">
+                              <label
+                                htmlFor="field-death-mmdd"
+                                className="font-body text-[14px] font-medium text-[#1C1A17]"
+                              >
+                                Passing month &amp; day (MM-DD)
+                              </label>
+                              <input
+                                id="field-death-mmdd"
+                                type="text"
+                                inputMode="numeric"
+                                value={activeDraft.deathMmdd}
+                                aria-invalid={fieldErrors.deathMmdd !== undefined}
+                                aria-describedby={
+                                  fieldErrors.deathMmdd ? 'error-death-mmdd' : undefined
+                                }
+                                placeholder="11-03"
+                                onChange={(e) => {
+                                  clearFieldError('deathMmdd');
+                                  updateDraft((d) => ({ ...d, deathMmdd: e.target.value }));
+                                }}
+                                className="qm-input font-body text-[15px] text-[#1C1A17] tabular-nums"
+                              />
+                              <FieldError id="error-death-mmdd" message={fieldErrors.deathMmdd} />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* One-line Remembrance Note with quiet character counter */}
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <label
+                            htmlFor="field-note"
+                            className="font-body text-[14px] font-medium text-[#1C1A17]"
+                          >
+                            One-line remembrance note{' '}
+                            <span className="font-normal text-[#5A5247]">(optional)</span>
+                          </label>
+                          <span
+                            className={`font-label text-[12px] tabular-nums ${
+                              activeDraft.note.length > NOTE_SOFT_LIMIT
+                                ? 'text-[#8A2C17]'
+                                : 'text-[#5A5247]'
+                            }`}
+                          >
+                            {activeDraft.note.length} / {NOTE_SOFT_LIMIT}
+                          </span>
+                        </div>
+                        <input
+                          id="field-note"
+                          type="text"
+                          value={activeDraft.note}
+                          placeholder='e.g. "He knew how to listen to the sea and fix any watch."'
+                          onChange={(e) => updateDraft((d) => ({ ...d, note: e.target.value }))}
+                          className="qm-input font-body"
+                        />
+                      </div>
+
+                      {/* Main Portrait Dropzone */}
+                      <div className="flex flex-col gap-2">
+                        <span className="font-body text-[14px] font-medium text-[#1C1A17]">
+                          Main portrait
+                        </span>
+                        <input
+                          ref={portraitInputRef}
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            void handlePortraitFile(e.target.files?.[0]);
+                            e.target.value = '';
+                          }}
+                        />
+
+                        <div
+                          onDragOver={(e: DragEvent) => {
+                            e.preventDefault();
+                            setPortraitDragOver(true);
+                          }}
+                          onDragLeave={() => setPortraitDragOver(false)}
+                          onDrop={(e: DragEvent) => {
+                            e.preventDefault();
+                            setPortraitDragOver(false);
+                            void handlePortraitFile(e.dataTransfer.files?.[0]);
+                          }}
+                          className={`bg-[#FBF9F4] border rounded-xl p-5 transition-colors ${
+                            fieldErrors.portrait !== undefined
+                              ? 'border-[#C97A63] bg-[#FDF2EE]'
+                              : portraitDragOver
+                                ? 'border-[#7A4E2D] border-2'
+                                : 'border-[#8C8272]'
+                          }`}
+                        >
+                          {activeDraft.portrait !== null && portraitPreviewUrl !== null ? (
+                            <div className="flex flex-col sm:flex-row sm:items-center gap-5">
+                              <div className="w-[160px] h-[180px] p-2 bg-[#F5F0E6] border border-[#D9D0BE] rounded-lg shrink-0 shadow-[0_6px_18px_rgba(28,26,23,0.06)]">
+                                <img
+                                  src={portraitPreviewUrl}
+                                  alt="Uploaded portrait preview"
+                                  className="w-full h-full object-cover object-top rounded-[4px]"
+                                />
+                              </div>
+                              <div className="flex flex-col gap-3 min-w-0">
+                                <button
+                                  type="button"
+                                  onClick={() => portraitInputRef.current?.click()}
+                                  className="qm-btn-secondary self-start rounded-full px-5 cursor-pointer"
+                                >
+                                  Replace Photo
+                                </button>
+                                <p className="font-body text-[13px] text-[#5A5247] leading-relaxed break-words">
+                                  Original file preserved without compression ·{' '}
+                                  {activeDraft.portrait.filename} ·{' '}
+                                  <span className="tabular-nums">
+                                    {formatByteSize(activeDraft.portrait.bytes.byteLength)}
+                                  </span>
+                                </p>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 py-2">
+                              <div className="flex flex-col gap-1">
+                                <span className="font-body text-[15px] font-medium text-[#1C1A17]">
+                                  Drop a portrait photograph here, or choose a file
+                                </span>
+                                <span className="font-body text-[13px] text-[#5A5247]">
+                                  Original file preserved without compression
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => portraitInputRef.current?.click()}
+                                className="qm-btn-secondary rounded-full px-5 shrink-0 cursor-pointer"
+                              >
+                                Choose Photo
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        <FieldError message={fieldErrors.portrait} />
+                      </div>
+
+                      {/* Voice Note Dropzone */}
+                      <div className="flex flex-col gap-2">
+                        <span className="font-body text-[14px] font-medium text-[#1C1A17]">
+                          Voice note{' '}
+                          <span className="font-normal text-[#5A5247]">(optional, 15–90 sec)</span>
+                        </span>
+                        <input
+                          ref={voiceInputRef}
+                          type="file"
+                          accept="audio/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            void handleVoiceFile(e.target.files?.[0]);
+                            e.target.value = '';
+                          }}
+                        />
+
+                        <div
+                          onDragOver={(e: DragEvent) => {
+                            e.preventDefault();
+                            setVoiceDragOver(true);
+                          }}
+                          onDragLeave={() => setVoiceDragOver(false)}
+                          onDrop={(e: DragEvent) => {
+                            e.preventDefault();
+                            setVoiceDragOver(false);
+                            void handleVoiceFile(e.dataTransfer.files?.[0]);
+                          }}
+                          className={`bg-[#FBF9F4] border border-dashed rounded-xl p-5 flex flex-col gap-4 transition-colors ${
+                            voiceDragOver ? 'border-[#7A4E2D] border-2' : 'border-[#8C8272]'
+                          }`}
+                        >
+                          {activeDraft.voice !== null && voicePreviewUrl !== null ? (
+                            <>
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                <div className="flex flex-col gap-0.5 min-w-0">
+                                  <span className="font-body text-[15px] font-medium text-[#1C1A17] truncate">
+                                    {activeDraft.voice.filename}
+                                  </span>
+                                  <span className="font-body text-[13px] text-[#5A5247] tabular-nums">
+                                    {formatDuration(activeDraft.voice.durationSec)} ·{' '}
+                                    {formatByteSize(activeDraft.voice.bytes.byteLength)} · Original
+                                    audio preserved
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => voiceInputRef.current?.click()}
+                                    className="qm-btn-secondary rounded-full px-4 cursor-pointer"
+                                  >
+                                    Replace
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateDraft((d) => ({ ...d, voice: null }), true)
+                                    }
+                                    className="qm-btn-ghost rounded-full px-3 text-[#5A5247] hover:text-[#8A2C17] cursor-pointer"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              </div>
+                              <audio
+                                controls
+                                preload="metadata"
+                                src={voicePreviewUrl}
+                                className="w-full h-10"
+                              />
+                              <div className="flex flex-col gap-1.5">
+                                <label
+                                  htmlFor="field-voice-transcript"
+                                  className="font-body text-[14px] font-medium text-[#1C1A17]"
+                                >
+                                  Transcript{' '}
+                                  <span className="font-normal text-[#5A5247]">(optional)</span>
+                                </label>
+                                <textarea
+                                  id="field-voice-transcript"
+                                  rows={2}
+                                  value={activeDraft.voice.transcript}
+                                  placeholder="Written words spoken in the recording..."
+                                  onChange={(e) =>
+                                    updateDraft((d) =>
+                                      d.voice === null
+                                        ? d
+                                        : {
+                                            ...d,
+                                            voice: { ...d.voice, transcript: e.target.value },
+                                          },
+                                    )
+                                  }
+                                  className="qm-textarea font-body"
+                                />
+                              </div>
+                            </>
+                          ) : (
+                            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                              <div className="flex flex-col gap-1">
+                                <span className="font-body text-[15px] font-medium text-[#1C1A17]">
+                                  Drop an audio clip here, or choose a file
+                                </span>
+                                <span className="font-body text-[13px] text-[#5A5247]">
+                                  Even a brief voice clip from an old video or message is priceless.
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => voiceInputRef.current?.click()}
+                                className="qm-btn-secondary rounded-full px-5 shrink-0 cursor-pointer"
+                              >
+                                Select Audio
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </form>
+                  </div>
+                )}
+
+                {/* SECTION 2: STORIES */}
+                {activeSection === 'stories' && (
+                  <div className="flex flex-col gap-6">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div>
+                        <h1 className="font-display text-[36px] leading-[42px] tracking-[-0.015em] text-[#1C1A17] mb-1.5">
+                          Stories
+                        </h1>
+                        <p className="font-body text-[15px] text-[#5A5247]">
+                          Chapters kept quietly in the right-hand sheet. If empty, Stories stays
+                          hidden.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateDraft(
+                            (d) => ({
+                              ...d,
+                              stories: [
+                                ...d.stories,
+                                {
+                                  id: createClientId('story'),
+                                  period_display: '',
+                                  title: '',
+                                  text: '',
+                                },
+                              ],
+                            }),
+                            true,
+                          )
+                        }
+                        className="qm-btn-secondary rounded-full px-5 cursor-pointer"
                       >
-                        One-line Remembrance Note (optional)
-                      </label>
-                      <input
-                        id="field-note"
-                        type="text"
-                        value={activeDraft.note}
-                        placeholder="He knew how to listen to the sea and fix any watch."
-                        onChange={(e) => updateDraft((d) => ({ ...d, note: e.target.value }))}
-                        className="bg-archival-sheet border border-archival-rule w-full rounded-sm px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:outline-none focus:ring-1 focus:ring-sage focus:border-sage"
-                      />
+                        + Add Story
+                      </button>
                     </div>
 
-                    {/* Main Portrait Dropzone */}
-                    <div className="flex flex-col gap-gutter-xs">
-                      <span className="font-label text-label-sm uppercase text-light-on-surface-variant">
-                        Main Portrait
-                      </span>
+                    {activeDraft.stories.length === 0 ? (
+                      <div className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-6 font-body text-[15px] text-[#5A5247]">
+                        No chapters added yet. Click &ldquo;+ Add Story&rdquo; to preserve a memory
+                        or family anecdote.
+                      </div>
+                    ) : (
+                      activeDraft.stories.map((story, idx) => (
+                        <article
+                          key={story.id}
+                          className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-6 flex flex-col gap-4"
+                        >
+                          <div className="flex items-center justify-between gap-4">
+                            <span className="font-body text-[14px] font-semibold text-[#5A5247] tabular-nums">
+                              Chapter {idx + 1}
+                            </span>
+                            <div className="flex items-center gap-3">
+                              {idx > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateDraft((d) => {
+                                      const copy = [...d.stories];
+                                      const prevItem = copy[idx - 1];
+                                      const curItem = copy[idx];
+                                      if (prevItem !== undefined && curItem !== undefined) {
+                                        copy[idx - 1] = curItem;
+                                        copy[idx] = prevItem;
+                                      }
+                                      return { ...d, stories: copy };
+                                    }, true)
+                                  }
+                                  className="font-body text-[13px] font-medium text-[#5A5247] hover:text-[#1C1A17] cursor-pointer"
+                                >
+                                  Move up
+                                </button>
+                              )}
+                              {idx < activeDraft.stories.length - 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateDraft((d) => {
+                                      const copy = [...d.stories];
+                                      const nextItem = copy[idx + 1];
+                                      const curItem = copy[idx];
+                                      if (nextItem !== undefined && curItem !== undefined) {
+                                        copy[idx + 1] = curItem;
+                                        copy[idx] = nextItem;
+                                      }
+                                      return { ...d, stories: copy };
+                                    }, true)
+                                  }
+                                  className="font-body text-[13px] font-medium text-[#5A5247] hover:text-[#1C1A17] cursor-pointer"
+                                >
+                                  Move down
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateDraft(
+                                    (d) => ({
+                                      ...d,
+                                      stories: d.stories.filter((s) => s.id !== story.id),
+                                    }),
+                                    true,
+                                  )
+                                }
+                                className="font-body text-[13px] font-medium text-[#5A5247] hover:text-[#8A2C17] cursor-pointer"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <label className="flex flex-col gap-1.5">
+                              <span className="font-body text-[14px] font-medium text-[#1C1A17]">
+                                Period
+                              </span>
+                              <input
+                                type="text"
+                                value={story.period_display}
+                                placeholder="Late 1960s"
+                                onChange={(e) =>
+                                  updateDraft((d) => ({
+                                    ...d,
+                                    stories: d.stories.map((s) =>
+                                      s.id === story.id
+                                        ? { ...s, period_display: e.target.value }
+                                        : s,
+                                    ),
+                                  }))
+                                }
+                                className="qm-input font-body"
+                              />
+                            </label>
+
+                            <label className="flex flex-col gap-1.5">
+                              <span className="font-body text-[14px] font-medium text-[#1C1A17]">
+                                Chapter title
+                              </span>
+                              <input
+                                type="text"
+                                value={story.title}
+                                placeholder="First Expedition to the North"
+                                onChange={(e) =>
+                                  updateDraft((d) => ({
+                                    ...d,
+                                    stories: d.stories.map((s) =>
+                                      s.id === story.id ? { ...s, title: e.target.value } : s,
+                                    ),
+                                  }))
+                                }
+                                className="qm-input font-body text-[15px] text-[#1C1A17]"
+                              />
+                            </label>
+                          </div>
+
+                          <label className="flex flex-col gap-1.5">
+                            <span className="font-body text-[14px] font-medium text-[#1C1A17]">
+                              Story text
+                            </span>
+                            <textarea
+                              rows={4}
+                              value={story.text}
+                              placeholder="Write the memory in any language..."
+                              onChange={(e) =>
+                                updateDraft((d) => ({
+                                  ...d,
+                                  stories: d.stories.map((s) =>
+                                    s.id === story.id ? { ...s, text: e.target.value } : s,
+                                  ),
+                                }))
+                              }
+                              className="qm-textarea font-body text-[15px] text-[#1C1A17]"
+                            />
+                          </label>
+                        </article>
+                      ))
+                    )}
+                  </div>
+                )}
+
+                {/* SECTION 3: PHOTOS */}
+                {activeSection === 'photos' && (
+                  <div className="flex flex-col gap-6">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div>
+                        <h1 className="font-display text-[36px] leading-[42px] tracking-[-0.015em] text-[#1C1A17] mb-1.5">
+                          Photos
+                        </h1>
+                        <p className="font-body text-[15px] text-[#5A5247]">
+                          Every photograph is preserved untouched in its original resolution without
+                          re-compression.
+                        </p>
+                      </div>
                       <input
-                        ref={portraitInputRef}
+                        ref={photoAddInputRef}
                         type="file"
                         accept="image/*"
                         className="hidden"
                         onChange={(e) => {
-                          void handlePortraitFile(e.target.files?.[0]);
+                          void handleAddPhotoFile(e.target.files?.[0]);
                           e.target.value = '';
                         }}
                       />
-
-                      <div
-                        onDragOver={(e: DragEvent) => {
-                          e.preventDefault();
-                          setPortraitDragOver(true);
-                        }}
-                        onDragLeave={() => setPortraitDragOver(false)}
-                        onDrop={(e: DragEvent) => {
-                          e.preventDefault();
-                          setPortraitDragOver(false);
-                          void handlePortraitFile(e.dataTransfer.files?.[0]);
-                        }}
-                        className={`bg-archival-sheet border rounded-sm p-gutter-md flex items-center justify-between gap-gutter-md transition-colors ${
-                          portraitDragOver ? 'border-amber-glow' : 'border-archival-rule'
-                        }`}
+                      <button
+                        type="button"
+                        onClick={() => photoAddInputRef.current?.click()}
+                        className="qm-btn-secondary rounded-full px-5 cursor-pointer"
                       >
-                        {activeDraft.portrait !== null && portraitPreviewUrl !== null ? (
-                          <>
-                            <div className="flex items-center gap-gutter-md min-w-0">
-                              <div className="w-16 h-20 overflow-hidden rounded-sm border border-light-outline bg-cotton-inset shrink-0">
-                                <img
-                                  src={portraitPreviewUrl}
-                                  alt="Uploaded portrait preview"
-                                  className="w-full h-full object-cover object-top"
-                                />
-                              </div>
-                              <div className="flex flex-col gap-gutter-xs min-w-0">
-                                <span className="font-body text-body-md text-light-on-surface truncate">
-                                  {activeDraft.portrait.filename} (
-                                  {formatByteSize(activeDraft.portrait.bytes.byteLength)})
-                                </span>
-                                <span className="font-label text-label-sm text-light-on-surface-variant">
-                                  Original file preserved without compression
-                                </span>
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => portraitInputRef.current?.click()}
-                              className="border border-light-outline hover:border-light-on-surface-variant rounded-full px-gutter-md py-gutter-xs font-label text-label-lg text-light-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage shrink-0 cursor-pointer"
-                            >
-                              Replace
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <div className="flex flex-col gap-gutter-xs">
-                              <span className="font-body text-body-md text-light-on-surface">
-                                Drop a portrait photograph here, or choose a file
-                              </span>
-                              <span className="font-label text-label-sm text-light-on-surface-variant">
-                                Original file preserved without compression
-                              </span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => portraitInputRef.current?.click()}
-                              className="border border-light-outline hover:border-light-on-surface-variant rounded-full px-gutter-md py-gutter-xs font-label text-label-lg text-light-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage shrink-0 cursor-pointer"
-                            >
-                              Select Image
-                            </button>
-                          </>
-                        )}
+                        + Add Photograph
+                      </button>
+                    </div>
+
+                    {activeDraft.photos.length === 0 ? (
+                      <div className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-6 font-body text-[15px] text-[#5A5247]">
+                        No photographs added yet. Click &ldquo;+ Add Photograph&rdquo; to attach
+                        family frames.
                       </div>
-                    </div>
-
-                    {/* Voice Note Dropzone */}
-                    <div className="flex flex-col gap-gutter-xs">
-                      <span className="font-label text-label-sm uppercase text-light-on-surface-variant">
-                        Voice Note (optional, 15–90 sec)
-                      </span>
-                      <input
-                        ref={voiceInputRef}
-                        type="file"
-                        accept="audio/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          void handleVoiceFile(e.target.files?.[0]);
-                          e.target.value = '';
-                        }}
-                      />
-
-                      <div
-                        onDragOver={(e: DragEvent) => {
-                          e.preventDefault();
-                          setVoiceDragOver(true);
-                        }}
-                        onDragLeave={() => setVoiceDragOver(false)}
-                        onDrop={(e: DragEvent) => {
-                          e.preventDefault();
-                          setVoiceDragOver(false);
-                          void handleVoiceFile(e.dataTransfer.files?.[0]);
-                        }}
-                        className={`bg-archival-sheet border border-dashed rounded-sm p-gutter-lg flex flex-col gap-gutter-md transition-colors ${
-                          voiceDragOver ? 'border-amber-glow' : 'border-archival-rule'
-                        }`}
-                      >
-                        {activeDraft.voice !== null && voicePreviewUrl !== null ? (
-                          <>
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
-                              <div className="flex flex-col gap-gutter-xs min-w-0">
-                                <span className="font-body text-body-md text-light-on-surface truncate">
-                                  {activeDraft.voice.filename} ·{' '}
-                                  {formatDuration(activeDraft.voice.durationSec)} (
-                                  {formatByteSize(activeDraft.voice.bytes.byteLength)})
-                                </span>
-                                <span className="font-label text-label-sm text-light-on-surface-variant">
-                                  Original audio preserved without compression
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-gutter-sm shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => voiceInputRef.current?.click()}
-                                  className="border border-light-outline hover:border-light-on-surface-variant rounded-full px-gutter-md py-gutter-xs font-label text-label-lg text-light-on-surface transition-colors cursor-pointer"
-                                >
-                                  Replace
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    updateDraft((d) => ({ ...d, voice: null }), true)
-                                  }
-                                  className="font-label text-label-sm text-light-on-surface-variant hover:text-light-on-surface px-2 py-1 cursor-pointer"
-                                >
-                                  Remove
-                                </button>
-                              </div>
-                            </div>
-                            <audio controls preload="metadata" src={voicePreviewUrl} className="w-full h-9" />
-                            <div className="flex flex-col gap-gutter-xs">
-                              <label
-                                htmlFor="field-voice-transcript"
-                                className="font-label text-label-sm uppercase text-light-on-surface-variant"
-                              >
-                                Transcript (optional)
-                              </label>
-                              <textarea
-                                id="field-voice-transcript"
-                                rows={2}
-                                value={activeDraft.voice.transcript}
-                                placeholder="Written words spoken in the recording..."
-                                onChange={(e) =>
-                                  updateDraft((d) =>
-                                    d.voice === null
-                                      ? d
-                                      : {
-                                          ...d,
-                                          voice: { ...d.voice, transcript: e.target.value },
-                                        },
-                                  )
-                                }
-                                className="bg-cotton border border-archival-rule w-full rounded-sm px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:outline-none focus:ring-1 focus:ring-sage focus:border-sage"
-                              />
-                            </div>
-                          </>
-                        ) : (
-                          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-gutter-md">
-                            <div className="flex flex-col gap-gutter-xs">
-                              <span className="font-body text-body-md text-light-on-surface">
-                                Drop an audio clip here, or choose a file
+                    ) : (
+                      activeDraft.photos.map((photo, idx) => (
+                        <article
+                          key={photo.id}
+                          className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-6 flex flex-col gap-4"
+                        >
+                          <div className="flex items-center justify-between gap-4">
+                            <span className="font-body text-[13px] text-[#5A5247] truncate">
+                              Plate {idx + 1} · {photo.filename} ·{' '}
+                              <span className="tabular-nums">
+                                {formatByteSize(photo.bytes.byteLength)}
                               </span>
-                              <span className="font-body text-body-md text-light-on-surface-variant">
-                                Even a brief voice clip from an old video or message is priceless.
-                              </span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => voiceInputRef.current?.click()}
-                              className="border border-light-outline hover:border-light-on-surface-variant rounded-full px-gutter-md py-gutter-xs font-label text-label-lg text-light-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage shrink-0 cursor-pointer"
-                            >
-                              Select Audio
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </form>
-                </div>
-              )}
-
-              {/* SECTION 2: STORIES */}
-              {activeSection === 'stories' && (
-                <div className="flex flex-col gap-gutter-lg">
-                  <div className="flex flex-wrap items-center justify-between gap-gutter-md">
-                    <div>
-                      <h1 className="font-display text-display-lg-mobile text-light-on-surface mb-gutter-xs">
-                        Stories
-                      </h1>
-                      <p className="font-body text-body-md text-light-on-surface-variant">
-                        Chapters kept quietly in the right-hand sheet. If empty, Stories stays
-                        hidden.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateDraft(
-                          (d) => ({
-                            ...d,
-                            stories: [
-                              ...d.stories,
-                              {
-                                id: createClientId('story'),
-                                period_display: '',
-                                title: '',
-                                text: '',
-                              },
-                            ],
-                          }),
-                          true,
-                        )
-                      }
-                      className="border border-light-outline hover:border-light-on-surface-variant rounded-full px-gutter-md py-gutter-xs font-label text-label-lg text-light-on-surface transition-colors cursor-pointer"
-                    >
-                      + Add Story
-                    </button>
-                  </div>
-
-                  {activeDraft.stories.length === 0 ? (
-                    <div className="bg-archival-sheet border border-archival-rule rounded-sm p-gutter-lg font-body text-body-md text-light-on-surface-variant">
-                      No chapters added yet. Click &ldquo;+ Add Story&rdquo; to preserve a memory
-                      or family anecdote.
-                    </div>
-                  ) : (
-                    activeDraft.stories.map((story, idx) => (
-                      <article
-                        key={story.id}
-                        className="bg-archival-sheet border border-archival-rule rounded-sm p-gutter-lg flex flex-col gap-gutter-md"
-                      >
-                        <div className="flex items-center justify-between gap-gutter-md">
-                          <span className="font-label text-label-sm uppercase text-light-on-surface-variant">
-                            CHAPTER {idx + 1}
-                          </span>
-                          <div className="flex items-center gap-gutter-sm">
-                            {idx > 0 && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  updateDraft((d) => {
-                                    const copy = [...d.stories];
-                                    const prevItem = copy[idx - 1];
-                                    const curItem = copy[idx];
-                                    if (prevItem !== undefined && curItem !== undefined) {
-                                      copy[idx - 1] = curItem;
-                                      copy[idx] = prevItem;
-                                    }
-                                    return { ...d, stories: copy };
-                                  }, true)
-                                }
-                                className="font-label text-label-sm text-light-on-surface-variant hover:text-light-on-surface cursor-pointer"
-                              >
-                                Move Up
-                              </button>
-                            )}
-                            {idx < activeDraft.stories.length - 1 && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  updateDraft((d) => {
-                                    const copy = [...d.stories];
-                                    const nextItem = copy[idx + 1];
-                                    const curItem = copy[idx];
-                                    if (nextItem !== undefined && curItem !== undefined) {
-                                      copy[idx + 1] = curItem;
-                                      copy[idx] = nextItem;
-                                    }
-                                    return { ...d, stories: copy };
-                                  }, true)
-                                }
-                                className="font-label text-label-sm text-light-on-surface-variant hover:text-light-on-surface cursor-pointer"
-                              >
-                                Move Down
-                              </button>
-                            )}
+                            </span>
                             <button
                               type="button"
                               onClick={() =>
                                 updateDraft(
                                   (d) => ({
                                     ...d,
-                                    stories: d.stories.filter((s) => s.id !== story.id),
+                                    photos: d.photos.filter((p) => p.id !== photo.id),
                                   }),
                                   true,
                                 )
                               }
-                              className="font-label text-label-sm text-light-on-surface-variant hover:text-light-on-surface cursor-pointer"
+                              className="font-body text-[13px] font-medium text-[#5A5247] hover:text-[#8A2C17] shrink-0 cursor-pointer"
                             >
                               Remove
                             </button>
                           </div>
-                        </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
-                          <label className="flex flex-col gap-gutter-xs">
-                            <span className="font-label text-label-sm uppercase text-light-on-surface-variant">
-                              Period
+                          {photoPreviewUrls[photo.path] !== undefined && (
+                            <img
+                              src={photoPreviewUrls[photo.path]}
+                              alt={photo.people || photo.filename}
+                              className="w-full max-h-60 object-contain rounded-lg border border-[#D9D0BE] bg-[#EFEAE0]"
+                            />
+                          )}
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <label className="flex flex-col gap-1.5">
+                              <span className="font-body text-[14px] font-medium text-[#1C1A17]">
+                                Date
+                              </span>
+                              <input
+                                type="text"
+                                value={photo.date_display}
+                                placeholder="Autumn 1978"
+                                onChange={(e) =>
+                                  updateDraft((d) => ({
+                                    ...d,
+                                    photos: d.photos.map((p) =>
+                                      p.id === photo.id
+                                        ? { ...p, date_display: e.target.value }
+                                        : p,
+                                    ),
+                                  }))
+                                }
+                                className="qm-input font-body"
+                              />
+                            </label>
+
+                            <label className="flex flex-col gap-1.5">
+                              <span className="font-body text-[14px] font-medium text-[#1C1A17]">
+                                People &amp; place
+                              </span>
+                              <input
+                                type="text"
+                                value={photo.people}
+                                placeholder="Northern Pier"
+                                onChange={(e) =>
+                                  updateDraft((d) => ({
+                                    ...d,
+                                    photos: d.photos.map((p) =>
+                                      p.id === photo.id ? { ...p, people: e.target.value } : p,
+                                    ),
+                                  }))
+                                }
+                                className="qm-input font-body"
+                              />
+                            </label>
+                          </div>
+
+                          <label className="flex flex-col gap-1.5">
+                            <span className="font-body text-[14px] font-medium text-[#1C1A17]">
+                              Story behind this frame
                             </span>
-                            <input
-                              type="text"
-                              value={story.period_display}
-                              placeholder="Late 1960s"
+                            <textarea
+                              rows={2}
+                              value={photo.story}
+                              placeholder="What happened when this frame was taken..."
                               onChange={(e) =>
                                 updateDraft((d) => ({
                                   ...d,
-                                  stories: d.stories.map((s) =>
-                                    s.id === story.id
-                                      ? { ...s, period_display: e.target.value }
-                                      : s,
+                                  photos: d.photos.map((p) =>
+                                    p.id === photo.id ? { ...p, story: e.target.value } : p,
                                   ),
                                 }))
                               }
-                              className="bg-cotton border border-archival-rule rounded-sm px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:outline-none focus:ring-1 focus:ring-sage"
+                              className="qm-textarea font-body"
                             />
                           </label>
+                        </article>
+                      ))
+                    )}
+                  </div>
+                )}
 
-                          <label className="flex flex-col gap-gutter-xs">
-                            <span className="font-label text-label-sm uppercase text-light-on-surface-variant">
-                              Chapter Title
-                            </span>
-                            <input
-                              type="text"
-                              value={story.title}
-                              placeholder="First Expedition to the North"
-                              onChange={(e) =>
-                                updateDraft((d) => ({
-                                  ...d,
-                                  stories: d.stories.map((s) =>
-                                    s.id === story.id ? { ...s, title: e.target.value } : s,
-                                  ),
-                                }))
-                              }
-                              className="bg-cotton border border-archival-rule rounded-sm px-gutter-md py-gutter-sm font-headline text-body-lg text-light-on-surface focus:outline-none focus:ring-1 focus:ring-sage"
-                            />
-                          </label>
-                        </div>
-
-                        <label className="flex flex-col gap-gutter-xs">
-                          <span className="font-label text-label-sm uppercase text-light-on-surface-variant">
-                            Story Text
-                          </span>
-                          <textarea
-                            rows={4}
-                            value={story.text}
-                            placeholder="Write the memory in any language..."
-                            onChange={(e) =>
-                              updateDraft((d) => ({
-                                ...d,
-                                stories: d.stories.map((s) =>
-                                  s.id === story.id ? { ...s, text: e.target.value } : s,
-                                ),
-                              }))
-                            }
-                            className="bg-cotton border border-archival-rule rounded-sm px-gutter-md py-gutter-sm font-headline editorial-prose text-light-on-surface focus:outline-none focus:ring-1 focus:ring-sage"
-                          />
-                        </label>
-                      </article>
-                    ))
-                  )}
-                </div>
-              )}
-
-              {/* SECTION 3: PHOTOS */}
-              {activeSection === 'photos' && (
-                <div className="flex flex-col gap-gutter-lg">
-                  <div className="flex flex-wrap items-center justify-between gap-gutter-md">
-                    <div>
-                      <h1 className="font-display text-display-lg-mobile text-light-on-surface mb-gutter-xs">
-                        Photos
-                      </h1>
-                      <p className="font-body text-body-md text-light-on-surface-variant">
-                        Every photograph is preserved untouched in its original resolution without
-                        re-compression.
-                      </p>
+                {/* SECTION 4: LINKS */}
+                {activeSection === 'links' && (
+                  <div className="flex flex-col gap-6">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div>
+                        <h1 className="font-display text-[36px] leading-[42px] tracking-[-0.015em] text-[#1C1A17] mb-1.5">
+                          Links
+                        </h1>
+                        <p className="font-body text-[15px] text-[#5A5247]">
+                          External family records or archives using http:// or https:// addresses.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateDraft(
+                            (d) => ({
+                              ...d,
+                              links: [
+                                ...d.links,
+                                { id: createClientId('link'), label: '', url: 'https://' },
+                              ],
+                            }),
+                            true,
+                          )
+                        }
+                        className="qm-btn-secondary rounded-full px-5 cursor-pointer"
+                      >
+                        + Add Link
+                      </button>
                     </div>
-                    <input
-                      ref={photoAddInputRef}
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        void handleAddPhotoFile(e.target.files?.[0]);
-                        e.target.value = '';
-                      }}
+
+                    {activeDraft.links.length === 0 ? (
+                      <div className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-6 font-body text-[15px] text-[#5A5247]">
+                        No external links added yet.
+                      </div>
+                    ) : (
+                      activeDraft.links.map((link, idx) => {
+                        const errKey = `link:${link.id}`;
+                        return (
+                          <article
+                            key={link.id}
+                            className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-6 flex flex-col gap-4"
+                          >
+                            <div className="flex items-center justify-between gap-4">
+                              <span className="font-body text-[14px] font-semibold text-[#5A5247] tabular-nums">
+                                Link {idx + 1}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  clearFieldError(errKey);
+                                  updateDraft(
+                                    (d) => ({
+                                      ...d,
+                                      links: d.links.filter((l) => l.id !== link.id),
+                                    }),
+                                    true,
+                                  );
+                                }}
+                                className="font-body text-[13px] font-medium text-[#5A5247] hover:text-[#8A2C17] cursor-pointer"
+                              >
+                                Remove
+                              </button>
+                            </div>
+
+                            <label className="flex flex-col gap-1.5">
+                              <span className="font-body text-[14px] font-medium text-[#1C1A17]">
+                                Label
+                              </span>
+                              <input
+                                type="text"
+                                value={link.label}
+                                placeholder="Family Photo Archive"
+                                onChange={(e) =>
+                                  updateDraft((d) => ({
+                                    ...d,
+                                    links: d.links.map((l) =>
+                                      l.id === link.id ? { ...l, label: e.target.value } : l,
+                                    ),
+                                  }))
+                                }
+                                className="qm-input font-body"
+                              />
+                            </label>
+
+                            <div className="flex flex-col gap-1.5">
+                              <label
+                                htmlFor={`link-url-${link.id}`}
+                                className="font-body text-[14px] font-medium text-[#1C1A17]"
+                              >
+                                URL (https:// or http://)
+                              </label>
+                              <input
+                                id={`link-url-${link.id}`}
+                                type="url"
+                                value={link.url}
+                                aria-invalid={fieldErrors[errKey] !== undefined}
+                                placeholder="https://archive.example.org/family-record"
+                                onChange={(e) => {
+                                  clearFieldError(errKey);
+                                  updateDraft((d) => ({
+                                    ...d,
+                                    links: d.links.map((l) =>
+                                      l.id === link.id ? { ...l, url: e.target.value } : l,
+                                    ),
+                                  }));
+                                }}
+                                className="qm-input font-body"
+                              />
+                              <FieldError message={fieldErrors[errKey]} />
+                            </div>
+                          </article>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+          </main>
+
+          {/* STICKY RIGHT LIVE COVER PREVIEW (≥1280px) */}
+          {activeDraft !== null && selectedRemoteRelic === null && (
+            <aside
+              aria-label="Live cover preview"
+              className="hidden xl:flex flex-col gap-3 w-[360px] shrink-0 sticky top-24"
+            >
+              <span className="font-body text-[13px] font-medium text-[#5A5247] px-1">
+                Live cover preview
+              </span>
+
+              <div className="bg-[#F5F0E6] border border-[#D9D0BE] rounded-xl p-6 shadow-[0_10px_28px_rgba(28,26,23,0.06)] flex flex-col items-center text-center gap-4">
+                <div className="w-[184px] aspect-[4/5] p-2.5 bg-[#FBF9F4] border border-[#D9D0BE] rounded-[2px] sunlit-print-shadow">
+                  {portraitPreviewUrl !== null ? (
+                    <img
+                      src={portraitPreviewUrl}
+                      alt={activeDraft.fullName || 'Monument portrait preview'}
+                      className="w-full h-full object-cover object-top"
                     />
-                    <button
-                      type="button"
-                      onClick={() => photoAddInputRef.current?.click()}
-                      className="border border-light-outline hover:border-light-on-surface-variant rounded-full px-gutter-md py-gutter-xs font-label text-label-lg text-light-on-surface transition-colors cursor-pointer"
-                    >
-                      + Add Photograph
-                    </button>
-                  </div>
-
-                  {activeDraft.photos.length === 0 ? (
-                    <div className="bg-archival-sheet border border-archival-rule rounded-sm p-gutter-lg font-body text-body-md text-light-on-surface-variant">
-                      No photographs added yet. Click &ldquo;+ Add Photograph&rdquo; to attach
-                      family frames.
-                    </div>
                   ) : (
-                    activeDraft.photos.map((photo, idx) => (
-                      <article
-                        key={photo.id}
-                        className="bg-archival-sheet border border-archival-rule rounded-sm p-gutter-lg flex flex-col gap-gutter-md"
-                      >
-                        <div className="flex items-center justify-between gap-gutter-md">
-                          <span className="font-label text-label-sm uppercase text-light-on-surface-variant">
-                            PLATE {idx + 1} · {photo.filename} ({formatByteSize(photo.bytes.byteLength)})
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateDraft(
-                                (d) => ({
-                                  ...d,
-                                  photos: d.photos.filter((p) => p.id !== photo.id),
-                                }),
-                                true,
-                              )
-                            }
-                            className="font-label text-label-sm text-light-on-surface-variant hover:text-light-on-surface cursor-pointer"
-                          >
-                            Remove
-                          </button>
-                        </div>
-
-                        {photoPreviewUrls[photo.path] !== undefined && (
-                          <img
-                            src={photoPreviewUrls[photo.path]}
-                            alt={photo.people || photo.filename}
-                            className="w-full max-h-60 object-contain rounded-sm border border-light-outline bg-cotton-inset"
-                          />
-                        )}
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
-                          <label className="flex flex-col gap-gutter-xs">
-                            <span className="font-label text-label-sm uppercase text-light-on-surface-variant">
-                              Date
-                            </span>
-                            <input
-                              type="text"
-                              value={photo.date_display}
-                              placeholder="Autumn 1978"
-                              onChange={(e) =>
-                                updateDraft((d) => ({
-                                  ...d,
-                                  photos: d.photos.map((p) =>
-                                    p.id === photo.id
-                                      ? { ...p, date_display: e.target.value }
-                                      : p,
-                                  ),
-                                }))
-                              }
-                              className="bg-cotton border border-archival-rule rounded-sm px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:outline-none focus:ring-1 focus:ring-sage"
-                            />
-                          </label>
-
-                          <label className="flex flex-col gap-gutter-xs">
-                            <span className="font-label text-label-sm uppercase text-light-on-surface-variant">
-                              People &amp; Place
-                            </span>
-                            <input
-                              type="text"
-                              value={photo.people}
-                              placeholder="Northern Pier"
-                              onChange={(e) =>
-                                updateDraft((d) => ({
-                                  ...d,
-                                  photos: d.photos.map((p) =>
-                                    p.id === photo.id ? { ...p, people: e.target.value } : p,
-                                  ),
-                                }))
-                              }
-                              className="bg-cotton border border-archival-rule rounded-sm px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:outline-none focus:ring-1 focus:ring-sage"
-                            />
-                          </label>
-                        </div>
-
-                        <label className="flex flex-col gap-gutter-xs">
-                          <span className="font-label text-label-sm uppercase text-light-on-surface-variant">
-                            Story Behind This Frame
-                          </span>
-                          <textarea
-                            rows={2}
-                            value={photo.story}
-                            placeholder="What happened when this frame was taken..."
-                            onChange={(e) =>
-                              updateDraft((d) => ({
-                                ...d,
-                                photos: d.photos.map((p) =>
-                                  p.id === photo.id ? { ...p, story: e.target.value } : p,
-                                ),
-                              }))
-                            }
-                            className="bg-cotton border border-archival-rule rounded-sm px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:outline-none focus:ring-1 focus:ring-sage"
-                          />
-                        </label>
-                      </article>
-                    ))
+                    <div className="w-full h-full bg-[#EFEAE0] flex items-center justify-center px-3 text-center font-body text-[13px] text-[#5A5247]">
+                      Portrait appears here
+                    </div>
                   )}
                 </div>
-              )}
 
-              {/* SECTION 4: LINKS */}
-              {activeSection === 'links' && (
-                <div className="flex flex-col gap-gutter-lg">
-                  <div className="flex flex-wrap items-center justify-between gap-gutter-md">
-                    <div>
-                      <h1 className="font-display text-display-lg-mobile text-light-on-surface mb-gutter-xs">
-                        Links
-                      </h1>
-                      <p className="font-body text-body-md text-light-on-surface-variant">
-                        External family records or archives using http:// or https:// addresses.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateDraft(
-                          (d) => ({
-                            ...d,
-                            links: [
-                              ...d.links,
-                              { id: createClientId('link'), label: '', url: 'https://' },
-                            ],
-                          }),
-                          true,
-                        )
-                      }
-                      className="border border-light-outline hover:border-light-on-surface-variant rounded-full px-gutter-md py-gutter-xs font-label text-label-lg text-light-on-surface transition-colors cursor-pointer"
-                    >
-                      + Add Link
-                    </button>
-                  </div>
-
-                  {activeDraft.links.length === 0 ? (
-                    <div className="bg-archival-sheet border border-archival-rule rounded-sm p-gutter-lg font-body text-body-md text-light-on-surface-variant">
-                      No external links added yet.
-                    </div>
-                  ) : (
-                    activeDraft.links.map((link, idx) => (
-                      <article
-                        key={link.id}
-                        className="bg-archival-sheet border border-archival-rule rounded-sm p-gutter-lg flex flex-col gap-gutter-md"
-                      >
-                        <div className="flex items-center justify-between gap-gutter-md">
-                          <span className="font-label text-label-sm uppercase text-light-on-surface-variant">
-                            LINK {idx + 1}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateDraft(
-                                (d) => ({
-                                  ...d,
-                                  links: d.links.filter((l) => l.id !== link.id),
-                                }),
-                                true,
-                              )
-                            }
-                            className="font-label text-label-sm text-light-on-surface-variant hover:text-light-on-surface cursor-pointer"
-                          >
-                            Remove
-                          </button>
-                        </div>
-
-                        <label className="flex flex-col gap-gutter-xs">
-                          <span className="font-label text-label-sm uppercase text-light-on-surface-variant">
-                            Label
-                          </span>
-                          <input
-                            type="text"
-                            value={link.label}
-                            placeholder="Family Photo Archive"
-                            onChange={(e) =>
-                              updateDraft((d) => ({
-                                ...d,
-                                links: d.links.map((l) =>
-                                  l.id === link.id ? { ...l, label: e.target.value } : l,
-                                ),
-                              }))
-                            }
-                            className="bg-cotton border border-archival-rule rounded-sm px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:outline-none focus:ring-1 focus:ring-sage"
-                          />
-                        </label>
-
-                        <label className="flex flex-col gap-gutter-xs">
-                          <span className="font-label text-label-sm uppercase text-light-on-surface-variant">
-                            URL (https:// or http://)
-                          </span>
-                          <input
-                            type="url"
-                            value={link.url}
-                            placeholder="https://archive.example.org/family-record"
-                            onChange={(e) =>
-                              updateDraft((d) => ({
-                                ...d,
-                                links: d.links.map((l) =>
-                                  l.id === link.id ? { ...l, url: e.target.value } : l,
-                                ),
-                              }))
-                            }
-                            className="bg-cotton border border-archival-rule rounded-sm px-gutter-md py-gutter-sm font-label text-label-lg text-light-on-surface focus:outline-none focus:ring-1 focus:ring-sage"
-                          />
-                        </label>
-                      </article>
-                    ))
+                <div className="flex flex-col items-center gap-1 w-full">
+                  <span className="font-label text-[11px] tracking-[0.14em] uppercase text-[#5A5247] tabular-nums">
+                    {activeDraft.sealedMeta !== undefined
+                      ? `ARCHIVE NO. ${String(activeDraft.sealedMeta.relicId).padStart(3, '0')}`
+                      : 'ARCHIVE DRAFT'}
+                  </span>
+                  {previewDatesLabel.length > 0 && (
+                    <span className="font-body text-[13px] text-[#5A5247]">
+                      {previewDatesLabel}
+                    </span>
+                  )}
+                  <h2 className="font-display text-[24px] leading-snug text-[#1C1A17] text-balance break-words w-full mt-0.5">
+                    {activeDraft.fullName.trim().length > 0
+                      ? activeDraft.fullName.trim()
+                      : 'Full name'}
+                  </h2>
+                  {activeDraft.note.trim().length > 0 && (
+                    <p className="font-headline italic text-[15px] leading-relaxed text-[#5A5247] text-pretty line-clamp-2 mt-0.5">
+                      {activeDraft.note.trim()}
+                    </p>
                   )}
                 </div>
-              )}
-            </>
+
+                {activeDraft.voice !== null && (
+                  <div className="w-full border-t border-[#D9D0BE] pt-3 flex items-center justify-center gap-2 text-[#5A5247]">
+                    <span
+                      className="w-6 h-6 rounded-full border border-[#8C8272] flex items-center justify-center"
+                      aria-hidden="true"
+                    >
+                      <svg className="w-2.5 h-2.5 ml-0.5" viewBox="0 0 10 12" fill="currentColor">
+                        <path d="M1 1.5L9 6L1 10.5V1.5Z" />
+                      </svg>
+                    </span>
+                    <span className="font-body text-[13px] tabular-nums">
+                      Voice note · {formatDuration(activeDraft.voice.durationSec)}
+                    </span>
+                  </div>
+                )}
+
+                <div className="w-full border-t border-[#D9D0BE] pt-3 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 font-body text-[12px] text-[#5A5247]">
+                  {previewDrawerLinks.map((label, idx) => (
+                    <span key={label} className="inline-flex items-center gap-2">
+                      {idx > 0 && <span aria-hidden="true">·</span>}
+                      <span>{label}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <p className="font-body text-[13px] text-[#5A5247] px-1">
+                Optional sections stay hidden until you add them.
+              </p>
+            </aside>
           )}
-        </main>
+        </div>
       </div>
     </SunlitCanvas>
   );

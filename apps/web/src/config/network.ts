@@ -1,3 +1,5 @@
+import { defineChain, type Chain } from 'viem';
+
 export const BASE_SEPOLIA_CHAIN_ID = 84532 as const;
 export const BASE_SEPOLIA_CHAIN_ID_HEX = '0x14a34' as const;
 export const DEFAULT_BASE_SEPOLIA_RPC_URL = 'https://sepolia.base.org' as const;
@@ -21,8 +23,50 @@ export const ARWEAVE_MAINNET_FALLBACK_GATEWAYS = [
 
 export const DEFAULT_TURBO_TOKEN = 'base-eth' as const;
 
+export const ZEROG_GALILEO_CHAIN_ID = 16602 as const;
+export const ZEROG_GALILEO_CHAIN_ID_HEX = '0x40da' as const;
+export const ZEROG_GALILEO_RPC_URL = 'https://evmrpc-testnet.0g.ai' as const;
+export const ZEROG_GALILEO_INDEXER_URL =
+  'https://indexer-storage-testnet-turbo.0g.ai' as const;
+export const ZEROG_GALILEO_EXPLORER_URL = 'https://chainscan-galileo.0g.ai' as const;
+export const ZEROG_GALILEO_FAUCET_URL = 'https://faucet.0g.ai' as const;
+export const DEFAULT_ZEROG_GALILEO_MAX_PRIORITY_FEE_GWEI = 105 as const;
+export const MIN_CAPPED_ZEROG_MAX_FEE_WEI = 1_000_000_000n;
+
+export const ZEROG_MAINNET_CHAIN_ID = 16661 as const;
+export const ZEROG_MAINNET_CHAIN_ID_HEX = '0x4115' as const;
+export const ZEROG_MAINNET_RPC_URL = 'https://evmrpc.0g.ai' as const;
+export const ZEROG_MAINNET_INDEXER_URL = 'https://indexer-storage-turbo.0g.ai' as const;
+export const ZEROG_MAINNET_EXPLORER_URL = 'https://chainscan.0g.ai' as const;
+
+export const zeroGGalileoChain = defineChain({
+  id: ZEROG_GALILEO_CHAIN_ID,
+  name: '0G Galileo Testnet',
+  nativeCurrency: { name: '0G', symbol: '0G', decimals: 18 },
+  rpcUrls: {
+    default: { http: [ZEROG_GALILEO_RPC_URL] },
+  },
+  blockExplorers: {
+    default: { name: '0G ChainScan', url: ZEROG_GALILEO_EXPLORER_URL },
+  },
+  testnet: true,
+});
+
+export const zeroGMainnetChain = defineChain({
+  id: ZEROG_MAINNET_CHAIN_ID,
+  name: '0G Mainnet',
+  nativeCurrency: { name: '0G', symbol: '0G', decimals: 18 },
+  rpcUrls: {
+    default: { http: [ZEROG_MAINNET_RPC_URL] },
+  },
+  blockExplorers: {
+    default: { name: '0G ChainScan', url: ZEROG_MAINNET_EXPLORER_URL },
+  },
+});
+
 export type RegistryMode = 'sandbox' | 'base-sepolia';
 export type ArweaveMode = 'sandbox' | 'turbo-sandbox' | 'turbo-mainnet';
+export type ZeroGMode = 'sandbox' | 'galileo' | 'mainnet';
 
 export interface NetworkConfig {
   readonly mode: RegistryMode;
@@ -39,6 +83,13 @@ export interface NetworkConfig {
   readonly turboUploadUrl: string;
   readonly turboPaymentUrl: string;
   readonly turboToken: typeof DEFAULT_TURBO_TOKEN;
+  readonly zeroGMode: ZeroGMode;
+  readonly zeroGChainId: number;
+  readonly zeroGChainName: string;
+  readonly zeroGRpcUrl: string;
+  readonly zeroGIndexerUrl: string;
+  readonly zeroGExplorerUrl: string;
+  readonly zeroGMaxPriorityFeeGwei: number | null;
 }
 
 const EVM_ADDRESS_REGEX = /^0x[a-fA-F0-9]{40}$/;
@@ -53,6 +104,12 @@ export interface RawNetworkEnv {
   readonly VITE_ARWEAVE_GATEWAY_URL?: string;
   readonly VITE_TURBO_UPLOAD_URL?: string;
   readonly VITE_TURBO_PAYMENT_URL?: string;
+  readonly VITE_0G_MODE?: string;
+  readonly VITE_0G_CHAIN_ID?: string;
+  readonly VITE_0G_RPC_URL?: string;
+  readonly VITE_0G_INDEXER_URL?: string;
+  readonly VITE_0G_EXPLORER_URL?: string;
+  readonly VITE_0G_MAX_PRIORITY_FEE_GWEI?: string;
 }
 
 function stripTrailingSlashes(url: string): string {
@@ -65,6 +122,85 @@ function resolveArweaveUrl(rawValue: string | undefined, fallback: string): stri
     return stripTrailingSlashes(trimmed);
   }
   return stripTrailingSlashes(fallback);
+}
+
+function parsePositiveInt(rawValue: string | undefined, fallback: number): number {
+  const trimmed = rawValue?.trim();
+  if (trimmed !== undefined && /^\d+$/.test(trimmed)) {
+    const parsed = Number.parseInt(trimmed, 10);
+    if (Number.isSafeInteger(parsed) && parsed > 0) {
+      return parsed;
+    }
+  }
+  return fallback;
+}
+
+function resolveZeroGMaxPriorityFeeGwei(
+  rawValue: string | undefined,
+  zeroGMode: ZeroGMode,
+): number | null {
+  const fallback =
+    zeroGMode === 'galileo' ? DEFAULT_ZEROG_GALILEO_MAX_PRIORITY_FEE_GWEI : null;
+  if (rawValue === undefined) {
+    return fallback;
+  }
+  const trimmed = rawValue.trim().toLowerCase();
+  if (trimmed.length === 0) {
+    return fallback;
+  }
+  if (trimmed === '0' || trimmed === 'none' || trimmed === 'off') {
+    return null;
+  }
+  const parsed = Number(trimmed);
+  if (Number.isFinite(parsed) && parsed > 0) {
+    return parsed;
+  }
+  return fallback;
+}
+
+export interface CappedZeroGFees {
+  readonly maxPriorityFeePerGas: bigint;
+  readonly maxFeePerGas: bigint;
+  readonly wasCapped: boolean;
+}
+
+/**
+ * Clamps an inflated 0G RPC priority-fee suggestion (e.g. Galileo's 2000 gwei oracle spike
+ * while baseFeePerGas is ~7 wei) to a sane EIP-1559 fee cap when configured.
+ */
+export function computeCappedZeroGFees(params: {
+  baseFeeWei: bigint;
+  rpcPriorityFeeWei: bigint;
+  capPriorityFeeGwei: number | null;
+}): CappedZeroGFees {
+  const safeBaseFee = params.baseFeeWei > 0n ? params.baseFeeWei : 0n;
+  const safeRpcPriority = params.rpcPriorityFeeWei > 0n ? params.rpcPriorityFeeWei : 0n;
+
+  if (
+    params.capPriorityFeeGwei !== null &&
+    Number.isFinite(params.capPriorityFeeGwei) &&
+    params.capPriorityFeeGwei > 0
+  ) {
+    const capWei = BigInt(Math.round(params.capPriorityFeeGwei * 1e9));
+    if (safeRpcPriority > capWei) {
+      const maxPriorityFeePerGas = capWei;
+      let maxFeePerGas = safeBaseFee * 2n + maxPriorityFeePerGas;
+      const minSum = maxPriorityFeePerGas + safeBaseFee;
+      if (maxFeePerGas < minSum) {
+        maxFeePerGas = minSum;
+      }
+      if (maxFeePerGas < MIN_CAPPED_ZEROG_MAX_FEE_WEI) {
+        maxFeePerGas = MIN_CAPPED_ZEROG_MAX_FEE_WEI;
+      }
+      return { maxPriorityFeePerGas, maxFeePerGas, wasCapped: true };
+    }
+  }
+
+  return {
+    maxPriorityFeePerGas: safeRpcPriority,
+    maxFeePerGas: safeBaseFee * 2n + safeRpcPriority,
+    wasCapped: false,
+  };
 }
 
 function dedupeGateways(gateways: readonly string[]): readonly string[] {
@@ -97,6 +233,7 @@ export function resolveNetworkConfig(rawEnv: RawNetworkEnv = import.meta.env): N
 
   const requestedRegistryMode = rawEnv.VITE_REGISTRY_MODE?.trim().toLowerCase();
   const requestedArweaveMode = rawEnv.VITE_ARWEAVE_MODE?.trim().toLowerCase();
+  const requestedZeroGMode = rawEnv.VITE_0G_MODE?.trim().toLowerCase();
 
   let arweaveMode: ArweaveMode = 'sandbox';
   if (rawEnv.MODE !== 'test') {
@@ -104,6 +241,15 @@ export function resolveNetworkConfig(rawEnv: RawNetworkEnv = import.meta.env): N
       arweaveMode = 'turbo-sandbox';
     } else if (requestedArweaveMode === 'turbo-mainnet') {
       arweaveMode = 'turbo-mainnet';
+    }
+  }
+
+  let zeroGMode: ZeroGMode = 'sandbox';
+  if (rawEnv.MODE !== 'test') {
+    if (requestedZeroGMode === 'galileo') {
+      zeroGMode = 'galileo';
+    } else if (requestedZeroGMode === 'mainnet') {
+      zeroGMode = 'mainnet';
     }
   }
 
@@ -124,6 +270,29 @@ export function resolveNetworkConfig(rawEnv: RawNetworkEnv = import.meta.env): N
     ? dedupeGateways([arweaveGatewayUrl, ...ARWEAVE_MAINNET_FALLBACK_GATEWAYS])
     : dedupeGateways([arweaveGatewayUrl, TURBO_SANDBOX_GATEWAY_URL]);
 
+  const isZeroGMainnet = zeroGMode === 'mainnet';
+  const zeroGChainId = parsePositiveInt(
+    rawEnv.VITE_0G_CHAIN_ID,
+    isZeroGMainnet ? ZEROG_MAINNET_CHAIN_ID : ZEROG_GALILEO_CHAIN_ID,
+  );
+  const zeroGChainName = isZeroGMainnet ? '0G Mainnet' : '0G Galileo Testnet';
+  const zeroGRpcUrl = resolveArweaveUrl(
+    rawEnv.VITE_0G_RPC_URL,
+    isZeroGMainnet ? ZEROG_MAINNET_RPC_URL : ZEROG_GALILEO_RPC_URL,
+  );
+  const zeroGIndexerUrl = resolveArweaveUrl(
+    rawEnv.VITE_0G_INDEXER_URL,
+    isZeroGMainnet ? ZEROG_MAINNET_INDEXER_URL : ZEROG_GALILEO_INDEXER_URL,
+  );
+  const zeroGExplorerUrl = resolveArweaveUrl(
+    rawEnv.VITE_0G_EXPLORER_URL,
+    isZeroGMainnet ? ZEROG_MAINNET_EXPLORER_URL : ZEROG_GALILEO_EXPLORER_URL,
+  );
+  const zeroGMaxPriorityFeeGwei = resolveZeroGMaxPriorityFeeGwei(
+    rawEnv.VITE_0G_MAX_PRIORITY_FEE_GWEI,
+    zeroGMode,
+  );
+
   if (rawEnv.MODE === 'test' || requestedRegistryMode !== 'base-sepolia' || !hasValidAddress) {
     return {
       mode: 'sandbox',
@@ -140,6 +309,13 @@ export function resolveNetworkConfig(rawEnv: RawNetworkEnv = import.meta.env): N
       turboUploadUrl,
       turboPaymentUrl,
       turboToken: DEFAULT_TURBO_TOKEN,
+      zeroGMode,
+      zeroGChainId,
+      zeroGChainName,
+      zeroGRpcUrl,
+      zeroGIndexerUrl,
+      zeroGExplorerUrl,
+      zeroGMaxPriorityFeeGwei,
     };
   }
 
@@ -158,11 +334,49 @@ export function resolveNetworkConfig(rawEnv: RawNetworkEnv = import.meta.env): N
     turboUploadUrl,
     turboPaymentUrl,
     turboToken: DEFAULT_TURBO_TOKEN,
+    zeroGMode,
+    zeroGChainId,
+    zeroGChainName,
+    zeroGRpcUrl,
+    zeroGIndexerUrl,
+    zeroGExplorerUrl,
+    zeroGMaxPriorityFeeGwei,
   };
 }
 
 export function getActiveNetworkConfig(): NetworkConfig {
   return resolveNetworkConfig();
+}
+
+export function getActiveZeroGChain(config: NetworkConfig = getActiveNetworkConfig()): Chain {
+  const base = config.zeroGMode === 'mainnet' ? zeroGMainnetChain : zeroGGalileoChain;
+  if (
+    config.zeroGChainId === base.id &&
+    config.zeroGRpcUrl === base.rpcUrls.default.http[0] &&
+    config.zeroGExplorerUrl === base.blockExplorers.default.url
+  ) {
+    return base;
+  }
+  return defineChain({
+    id: config.zeroGChainId,
+    name: config.zeroGChainName,
+    nativeCurrency: { name: '0G', symbol: '0G', decimals: 18 },
+    rpcUrls: {
+      default: { http: [config.zeroGRpcUrl] },
+    },
+    blockExplorers: {
+      default: { name: '0G ChainScan', url: config.zeroGExplorerUrl },
+    },
+    testnet: config.zeroGMode !== 'mainnet',
+  });
+}
+
+export function buildZeroGExplorerTxUrl(
+  txHash: string,
+  explorerBaseUrl: string = getActiveNetworkConfig().zeroGExplorerUrl,
+): string {
+  const base = explorerBaseUrl.replace(/\/+$/, '');
+  return `${base}/tx/${txHash}`;
 }
 
 export function buildArweaveGatewayUrl(

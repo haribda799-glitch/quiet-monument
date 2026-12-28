@@ -38,7 +38,9 @@ export interface DraftSealedMeta {
   primaryUri: string;
   primaryGatewayUrl?: string;
   mirrorUri: string;
-  mirrorStatus: 'mirrored' | 'pending' | 'not-synced';
+  mirrorStatus: 'mirrored' | 'synced' | 'pending' | 'not-synced';
+  mirrorTxHash?: string;
+  mirrorRegistryTxHash?: `0x${string}`;
   contentHash: `0x${string}`;
   coGuardian: `0x${string}`;
   sealedAtIso: string;
@@ -263,18 +265,37 @@ export async function exportDraftZipBytes(
   };
 }
 
+const REAL_ZEROG_MIRROR_URI_REGEX = /^0g:\/\/0x[a-fA-F0-9]{64}$/;
+
+export interface RestoreOpenedRelicRecord {
+  relicId: number;
+  edition: number;
+  status: number;
+  primaryUri: string;
+  mirrorUri: string;
+  contentHash: `0x${string}`;
+  coGuardian: `0x${string}`;
+  createdAt: number;
+  updatedAt: number;
+}
+
 /**
- * Unpacks a `.relic-draft.zip` archive, verifies all SHA-256 media checksums,
- * stores it onto the persistent Family Shelf, and returns the reconstructed `KeeperDraft`.
+ * Translates a verified `RelicManifest` and decrypted/unpacked `media` binary map
+ * into a local `KeeperDraft` without compressing or mutating original media bytes.
  */
-export async function importDraftFromZipBytes(zipBytes: Uint8Array): Promise<KeeperDraft> {
-  const { manifest, media } = await unpackDraftArchive(zipBytes);
+export function buildDraftFromManifestAndMedia(params: {
+  manifest: RelicManifest;
+  media: Record<string, Uint8Array>;
+  id?: string;
+  sealedMeta?: DraftSealedMeta;
+}): KeeperDraft {
+  const { manifest, media } = params;
   const nowIso = new Date().toISOString();
 
   const portraitPath = manifest.core.portrait.original_path;
   const portraitBytes = media[portraitPath];
   if (portraitBytes === undefined) {
-    throw new ManifestValidationError(`Imported archive is missing portrait "${portraitPath}".`);
+    throw new ManifestValidationError(`Archive is missing portrait "${portraitPath}".`);
   }
 
   let voice: DraftVoiceAsset | null = null;
@@ -282,7 +303,7 @@ export async function importDraftFromZipBytes(zipBytes: Uint8Array): Promise<Kee
     const voicePath = manifest.core.voice.original_path;
     const voiceBytes = media[voicePath];
     if (voiceBytes === undefined) {
-      throw new ManifestValidationError(`Imported archive is missing voice clip "${voicePath}".`);
+      throw new ManifestValidationError(`Archive is missing voice clip "${voicePath}".`);
     }
     voice = {
       filename: voicePath.split('/').pop() ?? 'voice.webm',
@@ -300,7 +321,7 @@ export async function importDraftFromZipBytes(zipBytes: Uint8Array): Promise<Kee
       const photoBytes = media[item.original_path];
       if (photoBytes === undefined) {
         throw new ManifestValidationError(
-          `Imported archive is missing photo "${item.original_path}".`,
+          `Archive is missing photo "${item.original_path}".`,
         );
       }
       photos.push({
@@ -316,8 +337,8 @@ export async function importDraftFromZipBytes(zipBytes: Uint8Array): Promise<Kee
     }
   }
 
-  const draft: KeeperDraft = {
-    id: createClientId('draft'),
+  return {
+    id: params.id ?? createClientId('draft'),
     createdAtIso: manifest.relic_meta.created_at_iso || nowIso,
     updatedAtIso: nowIso,
     language: manifest.relic_meta.language || 'en',
@@ -338,7 +359,68 @@ export async function importDraftFromZipBytes(zipBytes: Uint8Array): Promise<Kee
     stories: manifest.stories ? manifest.stories.map((s) => ({ ...s })) : [],
     photos,
     links: manifest.links ? manifest.links.map((l) => ({ ...l })) : [],
+    ...(params.sealedMeta !== undefined ? { sealedMeta: params.sealedMeta } : {}),
   };
+}
+
+/**
+ * Unpacks a `.relic-draft.zip` archive, verifies all SHA-256 media checksums,
+ * stores it onto the persistent Family Shelf, and returns the reconstructed `KeeperDraft`.
+ */
+export async function importDraftFromZipBytes(zipBytes: Uint8Array): Promise<KeeperDraft> {
+  const { manifest, media } = await unpackDraftArchive(zipBytes);
+  return saveDraft(buildDraftFromManifestAndMedia({ manifest, media }));
+}
+
+/**
+ * Reconstructs and persists a local editable `KeeperDraft` from a decrypted on-chain relic.
+ * Reuses an existing local draft ID if one already references the same `relicId`, and
+ * never stores the Family Pass key (`dekBase58`).
+ */
+export async function restoreDraftFromOpenedRelic(params: {
+  manifest: RelicManifest;
+  media: Record<string, Uint8Array>;
+  record: RestoreOpenedRelicRecord;
+  primaryGatewayUrl?: string;
+  mirrorStatus?: DraftSealedMeta['mirrorStatus'];
+  mirrorTxHash?: string;
+}): Promise<KeeperDraft> {
+  const existing = await listDrafts();
+  const matched = existing.find((item) => item.sealedMeta?.relicId === params.record.relicId);
+
+  const resolvedMirrorStatus: DraftSealedMeta['mirrorStatus'] =
+    params.mirrorStatus ??
+    (REAL_ZEROG_MIRROR_URI_REGEX.test(params.record.mirrorUri.trim())
+      ? 'synced'
+      : 'not-synced');
+
+  const sealedAtIso =
+    params.record.updatedAt > 0
+      ? new Date(params.record.updatedAt * 1000).toISOString()
+      : params.manifest.relic_meta.created_at_iso || new Date().toISOString();
+
+  const sealedMeta: DraftSealedMeta = {
+    relicId: params.record.relicId,
+    edition: params.record.edition,
+    status: params.record.status === 2 ? 'SEALED' : 'ACTIVE',
+    primaryUri: params.record.primaryUri,
+    ...(params.primaryGatewayUrl !== undefined
+      ? { primaryGatewayUrl: params.primaryGatewayUrl }
+      : {}),
+    mirrorUri: params.record.mirrorUri,
+    mirrorStatus: resolvedMirrorStatus,
+    ...(params.mirrorTxHash !== undefined ? { mirrorTxHash: params.mirrorTxHash } : {}),
+    contentHash: params.record.contentHash,
+    coGuardian: params.record.coGuardian,
+    sealedAtIso,
+  };
+
+  const draft = buildDraftFromManifestAndMedia({
+    manifest: params.manifest,
+    media: params.media,
+    ...(matched !== undefined ? { id: matched.id } : {}),
+    sealedMeta,
+  });
 
   return saveDraft(draft);
 }

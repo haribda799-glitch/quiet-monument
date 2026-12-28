@@ -40,6 +40,7 @@ export function mountDecoderApp(
   let activeTab: SourceTab = initialHints.networkSource !== null ? 'network' : 'local';
   let selectedFile: { name: string; bytes: Uint8Array } | null = null;
   let networkSourceValue = initialHints.networkSource ?? '';
+  let customGatewayValue = '';
   let expectedChecksumValue = initialHints.expectedChecksum ?? '';
   let recoveryKeyValue = initialHints.dekBase58 ?? '';
   let statusMessage: { kind: 'info' | 'error'; text: string } | null =
@@ -116,6 +117,7 @@ export function mountDecoderApp(
           source: networkSourceValue,
           dekBase58: recoveryKeyValue,
           expectedChecksum: expectedChecksumValue,
+          customGatewayUrl: customGatewayValue,
         });
       }
       statusMessage = null;
@@ -250,14 +252,18 @@ export function mountDecoderApp(
       form.appendChild(fileGroup);
     } else {
       const sourceGroup = el('div', 'field-group');
-      const sourceLabel = el('label', 'field-label', 'Arweave Transaction ID or HTTPS Gateway URL');
+      const sourceLabel = el(
+        'label',
+        'field-label',
+        'Permanent Network Address (ar:// or 0g://)',
+      );
       sourceLabel.htmlFor = 'network-source-input';
       const sourceInput = el('input', 'text-input text-input--mono');
       sourceInput.id = 'network-source-input';
       sourceInput.type = 'text';
       sourceInput.autocomplete = 'off';
       sourceInput.spellcheck = false;
-      sourceInput.placeholder = 'e.g. arweave TX ID, ar://<id>, or https://arweave.net/<id>';
+      sourceInput.placeholder = 'e.g. ar://<id>, 0g://0x..., Arweave ID, or https://...';
       sourceInput.value = networkSourceValue;
       sourceInput.addEventListener('input', () => {
         networkSourceValue = sourceInput.value;
@@ -268,9 +274,27 @@ export function mountDecoderApp(
         el(
           'p',
           'field-hint',
-          'Arweave transaction IDs resolve automatically via https://arweave.net/<id>. Direct HTTPS gateway URLs (such as 0G gateways) are also supported.',
+          'Supports Arweave (ar:// or ID), 0G Storage (0g://0x...), and direct https:// gateway links.',
         ),
       );
+
+      const gatewayDetails = el('details', 'gateway-details');
+      gatewayDetails.open = customGatewayValue.trim().length > 0;
+      gatewayDetails.appendChild(
+        el('summary', 'gateway-summary', 'Custom Gateway / Indexer URL (optional)'),
+      );
+      const gatewayInput = el('input', 'text-input text-input--mono');
+      gatewayInput.type = 'url';
+      gatewayInput.autocomplete = 'off';
+      gatewayInput.spellcheck = false;
+      gatewayInput.placeholder = 'https://arweave.net or https://indexer-storage-turbo.0g.ai';
+      gatewayInput.value = customGatewayValue;
+      gatewayInput.addEventListener('input', () => {
+        customGatewayValue = gatewayInput.value;
+      });
+      gatewayDetails.appendChild(gatewayInput);
+      sourceGroup.appendChild(gatewayDetails);
+
       form.appendChild(sourceGroup);
     }
 

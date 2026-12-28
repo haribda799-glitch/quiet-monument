@@ -12,12 +12,15 @@ import {
 } from '@quiet-monument/crypto-core';
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_ZEROG_MAINNET_INDEXER_URL,
+  DEFAULT_ZEROG_TESTNET_INDEXER_URL,
   DecoderUserError,
   RecoveryController,
   formatRecoveryError,
   inspectLocationForRecovery,
   normalizeExpectedChecksum,
   resolveNetworkEndpoint,
+  resolveNetworkEndpoints,
 } from '../src/controller.js';
 
 function makeBinaryFixture(length: number, seed: number): Uint8Array {
@@ -216,6 +219,69 @@ describe('@quiet-monument/decoder', () => {
     expect(fetchedUrls).toEqual([`https://arweave.net/${txId}`]);
     expect(session.manifest.core.full_name).toBe('Иван Петрович Соколов');
     controller.lockAndClearMemory();
+  });
+
+  it('resolves and decrypts 0g://0x... URIs via default indexer and customGatewayUrl while rejecting non-RLC1 bodies', async () => {
+    const rootId = `0x${'ab'.repeat(32)}`;
+    const zgUri = `0g://${rootId}`;
+
+    expect(resolveNetworkEndpoints(zgUri)).toEqual([
+      `${DEFAULT_ZEROG_TESTNET_INDEXER_URL}/file?root=${encodeURIComponent(rootId)}`,
+      `${DEFAULT_ZEROG_MAINNET_INDEXER_URL}/file?root=${encodeURIComponent(rootId)}`,
+    ]);
+    expect(resolveNetworkEndpoint(zgUri, 'https://custom-0g.example.org/')).toBe(
+      `https://custom-0g.example.org/file?root=${encodeURIComponent(rootId)}`,
+    );
+    expect(() => resolveNetworkEndpoint('0g://not-a-root')).toThrow(DecoderUserError);
+    expect(() => resolveNetworkEndpoint(zgUri, 'http://insecure.example.org')).toThrow(
+      DecoderUserError,
+    );
+
+    const { manifest, media } = buildCyrillicFixture();
+    const sealed = await sealRelic({ manifest, media });
+    const fetchedUrls: string[] = [];
+
+    const registry = createFakeUrlRegistry();
+    const controller = new RecoveryController({
+      createObjectUrl: registry.createObjectUrl,
+      revokeObjectUrl: registry.revokeObjectUrl,
+      fetchFn: async (input) => {
+        const url = String(input);
+        fetchedUrls.push(url);
+        if (url.startsWith(DEFAULT_ZEROG_TESTNET_INDEXER_URL)) {
+          return new Response('<html>404 Not Found</html>', { status: 200 });
+        }
+        const copy = new Uint8Array(sealed.encrypted.byteLength);
+        copy.set(sealed.encrypted);
+        return new Response(copy.buffer, { status: 200 });
+      },
+    });
+
+    const session = await controller.unlockFromNetwork({
+      source: zgUri,
+      dekBase58: sealed.dekBase58,
+      expectedChecksum: sealed.contentHash,
+    });
+    expect(fetchedUrls).toEqual([
+      `${DEFAULT_ZEROG_TESTNET_INDEXER_URL}/file?root=${encodeURIComponent(rootId)}`,
+      `${DEFAULT_ZEROG_MAINNET_INDEXER_URL}/file?root=${encodeURIComponent(rootId)}`,
+    ]);
+    expect(session.manifest.core.full_name).toBe('Иван Петрович Соколов');
+    controller.lockAndClearMemory();
+
+    // Custom gateway returning HTML error rejects cleanly with ContainerFormatError
+    const badGatewayController = new RecoveryController({
+      createObjectUrl: registry.createObjectUrl,
+      revokeObjectUrl: registry.revokeObjectUrl,
+      fetchFn: async () => new Response('{"error":"not found"}', { status: 200 }),
+    });
+    await expect(
+      badGatewayController.unlockFromNetwork({
+        source: zgUri,
+        dekBase58: sealed.dekBase58,
+        customGatewayUrl: 'https://custom-0g.example.org',
+      }),
+    ).rejects.toBeInstanceOf(ContainerFormatError);
   });
 
   it('unlocks cleanly with a dot-and-newline formatted PDF key or a pasted Family Pass URL', async () => {

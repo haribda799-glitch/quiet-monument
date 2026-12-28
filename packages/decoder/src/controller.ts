@@ -60,20 +60,88 @@ export interface RecoveryControllerDependencies {
   revokeObjectUrl?: (url: string) => void;
 }
 
+export const DEFAULT_ARWEAVE_GATEWAY_URL = 'https://arweave.net';
+export const FALLBACK_ARWEAVE_GATEWAY_URL = 'https://ar-io.dev';
+export const DEFAULT_ZEROG_TESTNET_INDEXER_URL =
+  'https://indexer-storage-testnet-turbo.0g.ai';
+export const DEFAULT_ZEROG_MAINNET_INDEXER_URL = 'https://indexer-storage-turbo.0g.ai';
+
 const ARWEAVE_TX_REGEX = /^[A-Za-z0-9_-]{32,64}$/;
+const ZEROG_ROOT_REGEX = /^0x[0-9a-fA-F]{64}$/;
 const SHA256_64_REGEX = /^[0-9a-fA-F]{64}$/;
 const SHA256_0X_REGEX = /^0x[0-9a-fA-F]{64}$/;
 
+function hasRlc1MagicHeader(bytes: Uint8Array): boolean {
+  return (
+    bytes.byteLength >= 4 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x4c &&
+    bytes[2] === 0x43 &&
+    bytes[3] === 0x31
+  );
+}
+
+function normalizeOptionalGatewayUrl(rawGatewayUrl?: string): string | null {
+  if (rawGatewayUrl === undefined) {
+    return null;
+  }
+  const trimmed = rawGatewayUrl.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch (err) {
+    throw new DecoderUserError(
+      'INVALID_NETWORK_SOURCE',
+      'Custom gateway or indexer URL must be a valid https:// address.',
+      { cause: err },
+    );
+  }
+  if (parsed.protocol !== 'https:' || parsed.hostname.length === 0) {
+    throw new DecoderUserError(
+      'INVALID_NETWORK_SOURCE',
+      'Custom gateway or indexer URL must use https://.',
+    );
+  }
+  return parsed.toString().replace(/\/+$/, '');
+}
+
 /**
- * Resolves an Arweave TX ID, `ar://` URI, or direct HTTPS gateway URL into a fetchable HTTPS URL.
+ * Resolves an Arweave TX ID, `ar://` URI, `0g://0x...` URI, or direct HTTPS URL
+ * into an ordered list of fetchable HTTPS endpoint URLs (primary + fallback).
  */
-export function resolveNetworkEndpoint(rawSource: string): string {
+export function resolveNetworkEndpoints(
+  rawSource: string,
+  customGatewayUrl?: string,
+): string[] {
   const trimmed = rawSource.trim();
   if (trimmed.length === 0) {
     throw new DecoderUserError(
       'MISSING_NETWORK_SOURCE',
-      'Please enter an Arweave transaction ID or an HTTPS gateway URL.',
+      'Please enter an ar:// address, 0g:// address, Arweave transaction ID, or HTTPS gateway URL.',
     );
+  }
+
+  const customBase = normalizeOptionalGatewayUrl(customGatewayUrl);
+
+  if (trimmed.startsWith('0g://')) {
+    const rootId = trimmed.slice('0g://'.length).replace(/^\/+/, '');
+    if (!ZEROG_ROOT_REGEX.test(rootId)) {
+      throw new DecoderUserError(
+        'INVALID_NETWORK_SOURCE',
+        'The 0g:// address must contain a 0x-prefixed 64-character hexadecimal archive identifier.',
+      );
+    }
+    const query = `root=${encodeURIComponent(rootId)}`;
+    if (customBase !== null) {
+      return [`${customBase}/file?${query}`];
+    }
+    return [
+      `${DEFAULT_ZEROG_TESTNET_INDEXER_URL}/file?${query}`,
+      `${DEFAULT_ZEROG_MAINNET_INDEXER_URL}/file?${query}`,
+    ];
   }
 
   if (trimmed.startsWith('ar://')) {
@@ -84,11 +152,23 @@ export function resolveNetworkEndpoint(rawSource: string): string {
         'The ar:// address does not contain a valid Arweave transaction ID.',
       );
     }
-    return `https://arweave.net/${txId}`;
+    if (customBase !== null) {
+      return [`${customBase}/${txId}`];
+    }
+    return [
+      `${DEFAULT_ARWEAVE_GATEWAY_URL}/${txId}`,
+      `${FALLBACK_ARWEAVE_GATEWAY_URL}/${txId}`,
+    ];
   }
 
   if (!trimmed.includes(':') && !trimmed.includes('/') && ARWEAVE_TX_REGEX.test(trimmed)) {
-    return `https://arweave.net/${trimmed}`;
+    if (customBase !== null) {
+      return [`${customBase}/${trimmed}`];
+    }
+    return [
+      `${DEFAULT_ARWEAVE_GATEWAY_URL}/${trimmed}`,
+      `${FALLBACK_ARWEAVE_GATEWAY_URL}/${trimmed}`,
+    ];
   }
 
   let parsed: URL;
@@ -97,7 +177,7 @@ export function resolveNetworkEndpoint(rawSource: string): string {
   } catch (err) {
     throw new DecoderUserError(
       'INVALID_NETWORK_SOURCE',
-      'Please enter a valid Arweave transaction ID or a full https:// gateway URL.',
+      'Please enter a valid ar:// address, 0g://0x... address, Arweave transaction ID, or https:// gateway URL.',
       { cause: err },
     );
   }
@@ -105,11 +185,21 @@ export function resolveNetworkEndpoint(rawSource: string): string {
   if (parsed.protocol !== 'https:' || parsed.hostname.length === 0) {
     throw new DecoderUserError(
       'INVALID_NETWORK_SOURCE',
-      'Only secure https:// gateway URLs, ar:// links, or Arweave transaction IDs are supported.',
+      'Only secure https:// gateway URLs, ar:// links, 0g://0x... links, or Arweave transaction IDs are supported.',
     );
   }
 
-  return parsed.toString();
+  return [parsed.toString()];
+}
+
+/**
+ * Resolves a network source into its primary HTTPS gateway or indexer endpoint.
+ */
+export function resolveNetworkEndpoint(
+  rawSource: string,
+  customGatewayUrl?: string,
+): string {
+  return resolveNetworkEndpoints(rawSource, customGatewayUrl)[0]!;
 }
 
 /**
@@ -374,39 +464,58 @@ export class RecoveryController {
     source: string;
     dekBase58: string;
     expectedChecksum?: string;
+    customGatewayUrl?: string;
   }): Promise<UnlockedRelicSession> {
-    const endpoint = resolveNetworkEndpoint(input.source);
+    const endpoints = resolveNetworkEndpoints(input.source, input.customGatewayUrl);
+    let lastError: Error | null = null;
 
-    let response: Response;
-    try {
-      response = await this.fetchFn(endpoint, {
-        method: 'GET',
-        credentials: 'omit',
-        referrerPolicy: 'no-referrer',
+    for (const endpoint of endpoints) {
+      let response: Response;
+      try {
+        response = await this.fetchFn(endpoint, {
+          method: 'GET',
+          credentials: 'omit',
+          referrerPolicy: 'no-referrer',
+        });
+      } catch (err) {
+        lastError = new DecoderUserError(
+          'NETWORK_FETCH_FAILED',
+          'Could not reach the Permanent Network gateway. Check your internet connection or use a local .relic.enc file.',
+          { cause: err },
+        );
+        continue;
+      }
+
+      if (!response.ok) {
+        lastError = new DecoderUserError(
+          'NETWORK_FETCH_FAILED',
+          `Permanent Network gateway returned status ${response.status}. Verify the archive address or try downloading the file manually.`,
+        );
+        continue;
+      }
+
+      const encryptedBytes = new Uint8Array(await response.arrayBuffer());
+      if (!hasRlc1MagicHeader(encryptedBytes)) {
+        lastError = new ContainerFormatError(
+          'Permanent Network gateway returned a non-archive response (missing RLC1 container header).',
+        );
+        continue;
+      }
+
+      return this.unlockFromBytes({
+        encryptedBytes,
+        dekBase58: input.dekBase58,
+        expectedChecksum: input.expectedChecksum,
       });
-    } catch (err) {
-      throw new DecoderUserError(
-        'NETWORK_FETCH_FAILED',
-        'Could not reach the Permanent Network gateway. Check your internet connection or use a local .relic.enc file.',
-        { cause: err },
-      );
     }
 
-    if (!response.ok) {
-      throw new DecoderUserError(
+    throw (
+      lastError ??
+      new DecoderUserError(
         'NETWORK_FETCH_FAILED',
-        `Permanent Network gateway returned status ${response.status}. Verify the transaction ID or try downloading the file manually.`,
-      );
-    }
-
-    const buffer = await response.arrayBuffer();
-    const encryptedBytes = new Uint8Array(buffer);
-
-    return this.unlockFromBytes({
-      encryptedBytes,
-      dekBase58: input.dekBase58,
-      expectedChecksum: input.expectedChecksum,
-    });
+        'Could not retrieve the archive from the Permanent Network. Try a local .relic.enc file.',
+      )
+    );
   }
 
   async exportUnencryptedZip(): Promise<{ zipBytes: Uint8Array; filename: string }> {

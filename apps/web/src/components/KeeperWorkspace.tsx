@@ -6,28 +6,53 @@ import {
   useState,
   type ChangeEvent,
   type DragEvent,
+  type FormEvent,
 } from 'react';
 import {
+  Base58Error,
+  ContainerFormatError,
+  ContentHashMismatchError,
+  DecryptionError,
   toArrayBuffer,
   validateHttpUrl,
   validateMmDd,
   type RelicManifest,
 } from '@quiet-monument/crypto-core';
 import {
+  ZEROG_GALILEO_FAUCET_URL,
   buildAddressExplorerUrl,
+  buildZeroGExplorerTxUrl,
   formatShortAddress,
   getActiveNetworkConfig,
 } from '../config/network.js';
 import { AppLink, navigateTo, useLocationSearch } from '../router.js';
 import {
+  RELIC_STATUS_REVOKED,
   formatRelicStatusLabel,
   getActiveRegistryAdapter,
   type RelicRecord,
 } from '../services/chain.js';
 import {
+  InsufficientZeroGBalanceError,
+  ZeroGMirrorError,
+  extractZeroGTechnicalDetail,
+  getActiveZeroGStorage,
+  isLocalSandboxZeroGMirrorUri,
+  isRealZeroGMirrorUri,
+} from '../services/storage0g.js';
+import { getActiveArweaveStorage } from '../services/storageArweave.js';
+import {
+  KeeperChainSwitchError,
   formatKeeperProviderError,
   useKeeperSession,
+  type Eip1193Provider,
 } from '../services/keeperAccount.js';
+import {
+  clearSessionFamilyPassKey,
+  restoreEditableDraftFromNetwork,
+  syncZeroGMirrorForRelic,
+  type ZeroGMirrorSyncStage,
+} from '../services/sealingService.js';
 import {
   createClientId,
   createEmptyDraft,
@@ -116,6 +141,61 @@ async function detectAudioDurationSec(bytes: Uint8Array, mime: string): Promise<
   }
 }
 
+function MirrorSpinner() {
+  return (
+    <svg
+      className="w-4 h-4 shrink-0 animate-spin text-[#7A4E2D]"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+    >
+      <circle
+        cx="12"
+        cy="12"
+        r="9"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeOpacity="0.25"
+      />
+      <path
+        d="M21 12a9 9 0 0 0-9-9"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function sanitizeMirrorSubstatus(raw: string | null): string | null {
+  if (raw === null) return null;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return null;
+  if (/\b(nft|mint|gas|wallet|blockchain|hash|token|seed phrase|tx|txseq)\b/i.test(trimmed)) {
+    return 'Confirming backup copy on 0G Storage...';
+  }
+  return trimmed.length > 120 ? `${trimmed.slice(0, 117)}...` : trimmed;
+}
+
+function formatRestoreKeyError(err: unknown): string {
+  if (err instanceof Base58Error) {
+    return 'The Family Pass key is not formatted correctly. Please check all characters from your passport or link.';
+  }
+  if (err instanceof ContentHashMismatchError) {
+    return 'Archive integrity verification failed against the Ownership Deed checksum.';
+  }
+  if (err instanceof ContainerFormatError) {
+    return 'The stored file does not appear to be a valid Quiet Monument archive.';
+  }
+  if (err instanceof DecryptionError) {
+    return 'Unable to decrypt this monument. The Family Pass key may not match this archive.';
+  }
+  if (err instanceof Error && err.message.trim().length > 0) {
+    return err.message;
+  }
+  return 'Could not restore this draft right now. Please check your Family Pass key and try again.';
+}
+
 function WarningIcon() {
   return (
     <svg
@@ -190,6 +270,8 @@ export function KeeperWorkspace() {
 
   const registry = useMemo(() => getActiveRegistryAdapter(), []);
   const networkConfig = useMemo(() => getActiveNetworkConfig(), []);
+  const arweaveStorage = useMemo(() => getActiveArweaveStorage(networkConfig), [networkConfig]);
+  const zeroGStorage = useMemo(() => getActiveZeroGStorage(networkConfig), [networkConfig]);
   const session = useKeeperSession();
 
   const [shelf, setShelf] = useState<KeeperDraft[]>([]);
@@ -198,6 +280,21 @@ export function KeeperWorkspace() {
   const [copiedAddress, setCopiedAddress] = useState(false);
   const [onChainRelics, setOnChainRelics] = useState<RelicRecord[]>([]);
   const [selectedRemoteRelic, setSelectedRemoteRelic] = useState<RelicRecord | null>(null);
+  const [isSyncingRemoteMirror, setIsSyncingRemoteMirror] = useState(false);
+  const [remoteMirrorStage, setRemoteMirrorStage] = useState<ZeroGMirrorSyncStage | null>(null);
+  const [remoteMirrorSubstatus, setRemoteMirrorSubstatus] = useState<string | null>(null);
+  const [remoteMirrorError, setRemoteMirrorError] = useState<string | null>(null);
+  const [remoteMirrorFailedStage, setRemoteMirrorFailedStage] =
+    useState<ZeroGMirrorSyncStage | null>(null);
+  const [remoteMirrorTechnicalDetail, setRemoteMirrorTechnicalDetail] = useState<string | null>(
+    null,
+  );
+  const [remoteNeedsZeroGFaucet, setRemoteNeedsZeroGFaucet] = useState(false);
+  const [remoteZeroGTxHashes, setRemoteZeroGTxHashes] = useState<Record<number, string>>({});
+  const [restorePanelOpen, setRestorePanelOpen] = useState(false);
+  const [restoreKeyInput, setRestoreKeyInput] = useState('');
+  const [isRestoringDraft, setIsRestoringDraft] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeSection, setActiveSection] = useState<EditorSection>('cover');
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -217,6 +314,26 @@ export function KeeperWorkspace() {
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const draftMenuRef = useRef<HTMLDivElement | null>(null);
   const keeperMenuRef = useRef<HTMLDivElement | null>(null);
+  const switchToZeroGChainRef = useRef(session.switchToZeroGChain);
+  switchToZeroGChainRef.current = session.switchToZeroGChain;
+  const switchToBaseSepoliaRef = useRef(session.switchToBaseSepolia);
+  switchToBaseSepoliaRef.current = session.switchToBaseSepolia;
+  const getEip1193ProviderRef = useRef(session.getEip1193Provider);
+  getEip1193ProviderRef.current = session.getEip1193Provider;
+  const activeAddressRef = useRef(session.activeAddress);
+  activeAddressRef.current = session.activeAddress;
+
+  // Reset transient remote mirror / restore panel state when switching on-chain shelf items.
+  useEffect(() => {
+    setRemoteMirrorError(null);
+    setRemoteMirrorFailedStage(null);
+    setRemoteMirrorTechnicalDetail(null);
+    setRemoteMirrorSubstatus(null);
+    setRemoteNeedsZeroGFaucet(false);
+    setRestorePanelOpen(false);
+    setRestoreKeyInput('');
+    setRestoreError(null);
+  }, [selectedRemoteRelic?.relicId]);
 
   // Close top-bar dropdowns on outside click or Escape
   useEffect(() => {
@@ -375,6 +492,193 @@ export function KeeperWorkspace() {
     }
   };
 
+  const handleSyncRemoteZeroGMirror = async () => {
+    const targetRelic = selectedRemoteRelic;
+    if (targetRelic === null || isSyncingRemoteMirror) {
+      return;
+    }
+    if (!session.ready || !session.authenticated || session.activeAddress === null) {
+      setRemoteMirrorError('Please sign in as Keeper before adding the 0G backup mirror.');
+      return;
+    }
+
+    setRemoteMirrorError(null);
+    setRemoteMirrorFailedStage(null);
+    setRemoteMirrorTechnicalDetail(null);
+    setRemoteMirrorSubstatus(null);
+    setRemoteNeedsZeroGFaucet(false);
+    setIsSyncingRemoteMirror(true);
+    let latestStage: ZeroGMirrorSyncStage = 'fetching-archive';
+    setRemoteMirrorStage(latestStage);
+
+    try {
+      const activeWalletOption = session.wallets.find(
+        (w) => w.address.toLowerCase() === session.activeAddress?.toLowerCase(),
+      );
+      const walletHint =
+        activeWalletOption?.walletClientType ?? session.activeWalletType ?? undefined;
+
+      const synced = await syncZeroGMirrorForRelic({
+        relicId: targetRelic.relicId,
+        primaryUri: targetRelic.primaryUri,
+        expectedContentHash: targetRelic.contentHash,
+        switchToZeroG: () => switchToZeroGChainRef.current(),
+        switchToBase: () => switchToBaseSepoliaRef.current(),
+        getSigner: async (verifiedProvider?: Eip1193Provider) => {
+          const account = activeAddressRef.current;
+          if (account === null) {
+            throw new Error('Please sign in as Keeper before adding the 0G backup mirror.');
+          }
+          return {
+            account,
+            provider: verifiedProvider ?? (await getEip1193ProviderRef.current()),
+          };
+        },
+        ...(walletHint !== undefined ? { walletHint } : {}),
+        adapters: {
+          arweave: arweaveStorage,
+          zerog: zeroGStorage,
+          chain: registry,
+        },
+        onProgress: (stage, substatus) => {
+          latestStage = stage;
+          setRemoteMirrorStage(stage);
+          if (substatus !== undefined) {
+            setRemoteMirrorSubstatus(substatus);
+          } else if (stage !== 'uploading-0g' && stage !== 'resuming-0g') {
+            setRemoteMirrorSubstatus(null);
+          }
+        },
+      });
+
+      if (synced.zeroGTxHash !== undefined) {
+        const txHash = synced.zeroGTxHash;
+        setRemoteZeroGTxHashes((prev) => ({ ...prev, [targetRelic.relicId]: txHash }));
+      }
+
+      let refreshedRecord = synced.record;
+      try {
+        const latestOnChain = await registry.getRelic(targetRelic.relicId);
+        if (latestOnChain !== null) {
+          refreshedRecord = latestOnChain;
+        }
+      } catch {
+        // Keep the confirmed write record when follow-up read RPC is temporarily unavailable.
+      }
+
+      setOnChainRelics((prev) =>
+        prev.map((item) => (item.relicId === refreshedRecord.relicId ? refreshedRecord : item)),
+      );
+      setSelectedRemoteRelic((prev) =>
+        prev !== null && prev.relicId === refreshedRecord.relicId ? refreshedRecord : prev,
+      );
+    } catch (err) {
+      const failedStage =
+        (err as { mirrorStage?: ZeroGMirrorSyncStage } | null)?.mirrorStage ?? latestStage;
+      const technicalDetail = extractZeroGTechnicalDetail(err);
+      setRemoteMirrorFailedStage(failedStage);
+      setRemoteMirrorTechnicalDetail(technicalDetail);
+      console.error('[Quiet Monument · 0G Mirror]', { stage: failedStage, error: err });
+
+      const zeroGLabel = networkConfig.zeroGMode === 'mainnet' ? '0G Mainnet' : '0G Galileo';
+      if (err instanceof InsufficientZeroGBalanceError) {
+        setRemoteNeedsZeroGFaucet(err.zeroGMode === 'galileo');
+        setRemoteMirrorError(err.message);
+      } else if (err instanceof KeeperChainSwitchError) {
+        if (err.expectedChainId === networkConfig.zeroGChainId) {
+          setRemoteMirrorError(
+            `Could not switch your account to ${zeroGLabel} to finish the backup copy. Your primary monument remains safely sealed.`,
+          );
+        } else {
+          setRemoteMirrorError(
+            'Could not return your account to Base Sepolia to record the backup pointer. Your primary monument remains safely sealed.',
+          );
+        }
+      } else if (err instanceof ZeroGMirrorError) {
+        setRemoteMirrorError(err.message);
+      } else if (
+        technicalDetail !== null &&
+        /network changed|NETWORK_ERROR|eth_chainId/i.test(technicalDetail)
+      ) {
+        setRemoteMirrorError(
+          `Could not switch your account to ${zeroGLabel} to finish the backup copy. Your primary monument remains safely sealed.`,
+        );
+      } else {
+        setRemoteMirrorError(formatKeeperProviderError(err));
+      }
+    } finally {
+      setIsSyncingRemoteMirror(false);
+      setRemoteMirrorStage(null);
+      setRemoteMirrorSubstatus(null);
+    }
+  };
+
+  const remoteMirrorButtonLabel = (() => {
+    if (!isSyncingRemoteMirror) {
+      return 'Add 0G Backup Mirror';
+    }
+    switch (remoteMirrorStage) {
+      case 'fetching-archive':
+        return 'Preparing verified archive...';
+      case 'switching-0g':
+        return networkConfig.zeroGMode === 'mainnet'
+          ? 'Switching account to 0G Mainnet...'
+          : 'Switching account to 0G Galileo...';
+      case 'uploading-0g':
+        return 'Uploading backup copy to 0G Storage...';
+      case 'resuming-0g':
+        return 'Resuming backup upload (no extra 0G fee needed)...';
+      case 'switching-base':
+        return 'Returning to Base Sepolia...';
+      case 'updating-registry':
+        return 'Recording mirror pointer in Deed...';
+      default:
+        return 'Adding 0G Backup Mirror...';
+    }
+  })();
+
+  const handleRestoreRemoteDraft = async (event: FormEvent) => {
+    event.preventDefault();
+    const targetRelic = selectedRemoteRelic;
+    if (targetRelic === null || isRestoringDraft) {
+      return;
+    }
+
+    setRestoreError(null);
+    setIsRestoringDraft(true);
+    try {
+      const mirrorTxHash = remoteZeroGTxHashes[targetRelic.relicId];
+      const { draft: restored } = await restoreEditableDraftFromNetwork({
+        relicId: targetRelic.relicId,
+        recoveryKeyInput: restoreKeyInput,
+        adapters: {
+          arweave: arweaveStorage,
+          zerog: zeroGStorage,
+          chain: registry,
+        },
+        ...(mirrorTxHash !== undefined ? { mirrorTxHash } : {}),
+      });
+
+      setRestoreKeyInput('');
+      setRestorePanelOpen(false);
+      const refreshedShelf = await listDrafts();
+      setShelf(refreshedShelf);
+      setSelectedRemoteRelic(null);
+      setActiveDraft(restored);
+      setLastSavedIso(restored.updatedAtIso);
+      setActiveSection('cover');
+      setStatusNotice(
+        `Restored "${restored.fullName}" (Edition ${restored.sealedMeta?.edition ?? 1})`,
+      );
+      setTimeout(() => setStatusNotice(null), 4500);
+      navigateTo(`/workspace?draft=${encodeURIComponent(restored.id)}`);
+    } catch (err) {
+      setRestoreError(formatRestoreKeyError(err));
+    } finally {
+      setIsRestoringDraft(false);
+    }
+  };
+
   const persistDraftImmediate = useCallback(async (nextDraft: KeeperDraft): Promise<KeeperDraft> => {
     if (saveTimerRef.current !== null) {
       clearTimeout(saveTimerRef.current);
@@ -496,6 +800,7 @@ export function KeeperWorkspace() {
   const handleDeleteDraft = async (draftId: string) => {
     setErrorBanner(null);
     setFieldErrors({});
+    clearSessionFamilyPassKey(draftId);
     await deleteDraft(draftId);
     let remaining = await listDrafts();
     if (remaining.length === 0) {
@@ -1060,6 +1365,7 @@ export function KeeperWorkspace() {
                           role="menuitem"
                           onClick={() => {
                             setKeeperMenuOpen(false);
+                            clearSessionFamilyPassKey();
                             void session.signOut();
                           }}
                           className="w-full text-left px-2.5 py-2 min-h-[40px] rounded-lg font-body text-[14px] text-[#5A5247] hover:text-[#1C1A17] hover:bg-[#EFEAE0] transition-colors cursor-pointer"
@@ -1117,9 +1423,15 @@ export function KeeperWorkspace() {
                 const isSelected = selectedRemoteRelic === null && activeDraft?.id === item.id;
                 const displayName =
                   item.fullName.trim().length > 0 ? item.fullName.trim() : 'Untitled monument';
+                const hasRealMirror =
+                  networkConfig.zeroGMode === 'sandbox'
+                    ? (item.sealedMeta?.mirrorUri.trim().length ?? 0) > 0
+                    : isRealZeroGMirrorUri(item.sealedMeta?.mirrorUri);
                 const stage =
                   item.sealedMeta !== undefined
-                    ? `Edition ${item.sealedMeta.edition}`
+                    ? `Edition ${item.sealedMeta.edition} · ${
+                        hasRealMirror ? 'Primary + Mirror' : 'Primary only'
+                      }`
                     : 'Draft';
                 const dates =
                   item.birthDateDisplay.trim() || item.deathDateDisplay.trim()
@@ -1179,7 +1491,14 @@ export function KeeperWorkspace() {
                         Archive #{padded}
                       </span>
                       <span className="block font-body text-[13px] text-[#5A5247] mt-0.5">
-                        On-chain record · Edition {remote.edition}
+                        On-chain record · Edition {remote.edition} ·{' '}
+                        {(
+                          networkConfig.zeroGMode === 'sandbox'
+                            ? remote.mirrorUri.trim().length > 0
+                            : isRealZeroGMirrorUri(remote.mirrorUri)
+                        )
+                          ? 'Primary + Mirror'
+                          : 'Primary only'}
                       </span>
                     </button>
                   </li>
@@ -1317,9 +1636,9 @@ export function KeeperWorkspace() {
                   </h1>
                   <p className="font-body text-[15px] text-[#5A5247] text-pretty">
                     This Ownership Deed is recorded under your Keeper account on Base Sepolia, while
-                    its local draft files are not stored in this browser yet. Import a saved{' '}
-                    <code className="font-label text-[13px]">.relic-draft.zip</code> backup to edit
-                    and publish future editions here.
+                    its local draft files are not stored in this browser yet. Restore an editable
+                    draft with your Family Pass key below, or import a saved{' '}
+                    <code className="font-label text-[13px]">.relic-draft.zip</code> backup.
                   </p>
                 </div>
 
@@ -1336,8 +1655,28 @@ export function KeeperWorkspace() {
                     <dt className="font-body text-[13px] font-medium text-[#5A5247]">
                       Mirror archive pointer
                     </dt>
-                    <dd className="font-label text-[13px] text-[#1C1A17] break-all mt-0.5">
-                      {selectedRemoteRelic.mirrorUri || 'Pending mirror'}
+                    <dd className="font-label text-[13px] text-[#1C1A17] break-all mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span>
+                        {networkConfig.zeroGMode !== 'sandbox' &&
+                        isLocalSandboxZeroGMirrorUri(selectedRemoteRelic.mirrorUri)
+                          ? 'Local test mirror only (not on 0G network)'
+                          : selectedRemoteRelic.mirrorUri || 'Not synced yet (Primary only)'}
+                      </span>
+                      {networkConfig.zeroGMode !== 'sandbox' &&
+                        isRealZeroGMirrorUri(selectedRemoteRelic.mirrorUri) &&
+                        remoteZeroGTxHashes[selectedRemoteRelic.relicId] !== undefined && (
+                          <a
+                            href={buildZeroGExplorerTxUrl(
+                              remoteZeroGTxHashes[selectedRemoteRelic.relicId]!,
+                              networkConfig.zeroGExplorerUrl,
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-body text-[13px] font-medium text-[#7A4E2D] hover:underline underline-offset-4 transition-colors shrink-0"
+                          >
+                            View 0G Transaction ↗
+                          </a>
+                        )}
                     </dd>
                   </div>
                   <div>
@@ -1363,6 +1702,245 @@ export function KeeperWorkspace() {
                     </dd>
                   </div>
                 </dl>
+
+                {/* Detached 0G Backup Mirror directly on the on-chain Shelf card */}
+                {networkConfig.zeroGMode !== 'sandbox' &&
+                  selectedRemoteRelic.status !== RELIC_STATUS_REVOKED &&
+                  (() => {
+                    const isSynced = isRealZeroGMirrorUri(selectedRemoteRelic.mirrorUri);
+                    const isLocalOnly = isLocalSandboxZeroGMirrorUri(selectedRemoteRelic.mirrorUri);
+                    const txHash = remoteZeroGTxHashes[selectedRemoteRelic.relicId];
+                    const cleanSubstatus = sanitizeMirrorSubstatus(remoteMirrorSubstatus);
+
+                    return (
+                      <div className="bg-[#F5F0E6]/65 border border-[#D9D0BE] rounded-xl p-5 flex flex-col gap-3">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="flex flex-col gap-0.5 min-w-0">
+                            <span className="font-body text-[14px] font-semibold text-[#1C1A17]">
+                              Independent Backup Mirror (0G Storage)
+                            </span>
+                            {isSynced ? (
+                              <p className="font-body text-[14px] text-[#4E5947]">
+                                Backup mirror (0G Storage): Synced
+                              </p>
+                            ) : isLocalOnly ? (
+                              <p className="font-body text-[14px] text-[#7A4E2D] text-pretty">
+                                Local test mirror only (not on 0G network). Add a real 0G backup
+                                mirror below to replace this placeholder pointer.
+                              </p>
+                            ) : (
+                              <p className="font-body text-[14px] text-[#5A5247] text-pretty">
+                                Copies your already-encrypted archive to a second independent
+                                network. Your monument works fine without it.
+                              </p>
+                            )}
+                          </div>
+
+                          {!isSynced && (
+                            <button
+                              type="button"
+                              disabled={isSyncingRemoteMirror}
+                              onClick={() => void handleSyncRemoteZeroGMirror()}
+                              className="qm-btn-secondary shrink-0 inline-flex items-center gap-2 rounded-full px-5 disabled:opacity-70 cursor-pointer disabled:cursor-wait"
+                            >
+                              {isSyncingRemoteMirror && <MirrorSpinner />}
+                              <span>{remoteMirrorButtonLabel}</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {isSyncingRemoteMirror && (
+                          <div
+                            role="status"
+                            aria-live="polite"
+                            className="px-3.5 py-2.5 bg-[#EFEAE0]/80 border border-[#D9D0BE] rounded-lg flex items-center gap-2.5 font-body text-[13px] text-[#1C1A17]"
+                          >
+                            <MirrorSpinner />
+                            <div className="flex flex-col gap-0.5 min-w-0">
+                              <span className="font-medium animate-pulse">
+                                {remoteMirrorButtonLabel}
+                              </span>
+                              {cleanSubstatus !== null && (
+                                <span className="text-[12px] text-[#5A5247] truncate">
+                                  {cleanSubstatus}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {isSynced && (
+                          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#D9D0BE]">
+                            <span className="font-label text-[12px] text-[#1C1A17] break-all">
+                              {selectedRemoteRelic.mirrorUri}
+                            </span>
+                            {txHash !== undefined && (
+                              <a
+                                href={buildZeroGExplorerTxUrl(
+                                  txHash,
+                                  networkConfig.zeroGExplorerUrl,
+                                )}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-body text-[14px] font-medium text-[#7A4E2D] hover:underline underline-offset-4 transition-colors shrink-0"
+                              >
+                                View 0G Transaction ↗
+                              </a>
+                            )}
+                          </div>
+                        )}
+
+                        {remoteMirrorError !== null && (
+                          <div
+                            role="alert"
+                            className="px-4 py-3 bg-[#FDF2EE] border border-[#C97A63] rounded-lg flex flex-col gap-2 font-body text-[14px] text-[#8A2C17]"
+                          >
+                            <div className="flex items-start gap-2">
+                              <WarningIcon />
+                              <span>{remoteMirrorError}</span>
+                            </div>
+                            {remoteNeedsZeroGFaucet && session.activeAddress !== null && (
+                              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 pl-6 text-[#1C1A17]">
+                                <span className="font-label text-[12px] tabular-nums">
+                                  {formatShortAddress(session.activeAddress)}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleCopyKeeperAddress()}
+                                  className="font-body text-[13px] font-medium text-[#7A4E2D] hover:underline underline-offset-4 cursor-pointer"
+                                >
+                                  {copiedAddress ? 'Copied' : 'Copy address'}
+                                </button>
+                                <a
+                                  href={ZEROG_GALILEO_FAUCET_URL}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="font-body text-[13px] font-medium text-[#7A4E2D] hover:underline underline-offset-4"
+                                >
+                                  Open 0G Galileo Faucet (faucet.0g.ai) ↗
+                                </a>
+                              </div>
+                            )}
+                            {(remoteMirrorFailedStage !== null ||
+                              remoteMirrorTechnicalDetail !== null) && (
+                              <details className="pt-1 pl-6 text-[#5A5247]">
+                                <summary className="cursor-pointer font-body text-[12px] font-medium text-[#8A2C17] hover:underline underline-offset-4 select-none">
+                                  Technical details
+                                </summary>
+                                <div className="mt-1.5 px-3 py-2 bg-[#FBF9F4] border border-[#E5C9BE] rounded font-label text-xs text-[#1C1A17] break-all whitespace-pre-wrap">
+                                  {remoteMirrorFailedStage !== null && (
+                                    <div>Stage: {remoteMirrorFailedStage}</div>
+                                  )}
+                                  {remoteMirrorTechnicalDetail !== null && (
+                                    <div>{remoteMirrorTechnicalDetail}</div>
+                                  )}
+                                </div>
+                              </details>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                {/* One-click restore editable draft directly from Arweave / 0G using Family Pass key */}
+                {selectedRemoteRelic.status !== RELIC_STATUS_REVOKED && (
+                  <div className="bg-[#F5F0E6]/65 border border-[#D9D0BE] rounded-xl p-5 flex flex-col gap-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex flex-col gap-0.5 min-w-0">
+                        <span className="font-body text-[14px] font-semibold text-[#1C1A17]">
+                          Edit This Monument on This Device
+                        </span>
+                        <p className="font-body text-[14px] text-[#5A5247] text-pretty">
+                          Decrypt your permanent archive directly in this browser to restore a full
+                          editable draft without needing a <code className="font-label text-[12px]">.relic-draft.zip</code> backup.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        aria-expanded={restorePanelOpen}
+                        onClick={() => {
+                          setRestoreError(null);
+                          setRestorePanelOpen((open) => !open);
+                        }}
+                        className="qm-btn-secondary shrink-0 rounded-full px-5 cursor-pointer"
+                      >
+                        {restorePanelOpen ? 'Hide Restore' : 'Restore Draft to This Browser'}
+                      </button>
+                    </div>
+
+                    {restorePanelOpen && (
+                      <form
+                        onSubmit={(e) => void handleRestoreRemoteDraft(e)}
+                        className="pt-3 border-t border-[#D9D0BE] flex flex-col gap-3"
+                      >
+                        <div className="flex flex-col gap-1.5">
+                          <label
+                            htmlFor="restore-family-pass-key"
+                            className="font-body text-[14px] font-medium text-[#1C1A17]"
+                          >
+                            Family Pass key
+                          </label>
+                          <input
+                            id="restore-family-pass-key"
+                            type="text"
+                            value={restoreKeyInput}
+                            onChange={(e) => {
+                              setRestoreError(null);
+                              setRestoreKeyInput(e.target.value);
+                            }}
+                            placeholder="Paste Recovery Key or full Family Pass link"
+                            autoComplete="off"
+                            spellCheck={false}
+                            className="qm-input font-label text-[14px] text-[#1C1A17]"
+                          />
+                          <span className="font-body text-[13px] text-[#5A5247]">
+                            Grouped keys from your printed passport and full{' '}
+                            <code className="font-label text-[12px]">#k=</code> links both work.
+                            Decryption runs strictly on this device and the key is not saved.
+                          </span>
+                        </div>
+
+                        {restoreError !== null && (
+                          <div
+                            role="alert"
+                            className="px-4 py-3 bg-[#FDF2EE] border border-[#C97A63] rounded-lg flex items-start gap-2 font-body text-[14px] text-[#8A2C17]"
+                          >
+                            <WarningIcon />
+                            <span>{restoreError}</span>
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-3">
+                          <button
+                            type="submit"
+                            disabled={isRestoringDraft}
+                            className="qm-btn-primary rounded-full px-5 disabled:opacity-70 cursor-pointer disabled:cursor-wait inline-flex items-center gap-2"
+                          >
+                            {isRestoringDraft && <MirrorSpinner />}
+                            <span>
+                              {isRestoringDraft
+                                ? 'Decrypting & Restoring...'
+                                : 'Restore Editable Draft'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isRestoringDraft}
+                            onClick={() => {
+                              setRestorePanelOpen(false);
+                              setRestoreError(null);
+                              setRestoreKeyInput('');
+                            }}
+                            className="qm-btn-ghost rounded-full px-4 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
+                )}
 
                 <div className="border-t border-[#D9D0BE] pt-4 flex flex-wrap items-center gap-3">
                   <AppLink

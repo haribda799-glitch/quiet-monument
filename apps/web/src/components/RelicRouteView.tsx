@@ -14,7 +14,10 @@ import type { OwnershipDeedMetadata } from '../data/exampleRelic.js';
 import { AppLink, useLocationHash } from '../router.js';
 import { downloadBytes } from '../services/download.js';
 import { extractFamilyPassKey } from '../services/fragmentKey.js';
-import { resolveAndOpenRelicById } from '../services/sealingService.js';
+import {
+  resolveAndOpenRelicById,
+  type SealingAdapters,
+} from '../services/sealingService.js';
 import { MonumentView } from './MonumentView.js';
 import { SunlitCanvas } from './SunlitCanvas.js';
 
@@ -66,6 +69,67 @@ function buildMediaBlobUrls(
   }
 
   return { mediaUrls, objectUrls };
+}
+
+export interface UnlockedRelicPayload {
+  manifest: RelicManifest;
+  media: Record<string, Uint8Array>;
+  deed: OwnershipDeedMetadata;
+  encryptedBytes: Uint8Array;
+}
+
+/**
+ * Unlocks a monument from user input: accepts a raw or grouped Recovery Key or full `#k=` URL.
+ * When `selectedFile` is omitted, fetches and verifies directly from permanent storage.
+ */
+export async function unlockRelicFromInput(params: {
+  relicId: string;
+  keyInput: string;
+  selectedFile?: { name: string; bytes: Uint8Array } | null;
+  adapters?: SealingAdapters;
+}): Promise<UnlockedRelicPayload> {
+  const normalizedKey = normalizeRecoveryKeyInput(params.keyInput);
+  if (normalizedKey.length === 0) {
+    throw new Error('Please paste your Family Pass key or full Family Pass link.');
+  }
+
+  if (params.selectedFile !== undefined && params.selectedFile !== null) {
+    const { manifest, media } = await openRelic(params.selectedFile.bytes, normalizedKey);
+    const contentHash = await sha256Bytes32(params.selectedFile.bytes);
+    const paddedArchiveNo = /^\d+$/.test(params.relicId)
+      ? params.relicId.padStart(3, '0')
+      : params.relicId;
+
+    return {
+      manifest,
+      media,
+      encryptedBytes: params.selectedFile.bytes,
+      deed: {
+        archiveNumber: paddedArchiveNo,
+        keeperDisplay: 'Family Keeper',
+        statusLabel: 'Private Family Pass',
+        dualArchivingLabel: 'Local Archive Verified',
+        primaryUri: 'Local .relic.enc archive',
+        mirrorUri: '',
+        contentHash,
+        registryRelicId: params.relicId,
+        networkLabel: 'Offline Local File',
+      },
+    };
+  }
+
+  const opened = await resolveAndOpenRelicById({
+    relicId: params.relicId,
+    dekBase58: normalizedKey,
+    ...(params.adapters !== undefined ? { adapters: params.adapters } : {}),
+  });
+
+  return {
+    manifest: opened.manifest,
+    media: opened.media,
+    deed: opened.deed,
+    encryptedBytes: opened.encrypted,
+  };
 }
 
 function formatUnlockError(err: unknown): string {
@@ -188,53 +252,24 @@ export function RelicRouteView({ relicId }: RelicRouteViewProps) {
     if (isOpening) {
       return;
     }
-    const normalizedKey = normalizeRecoveryKeyInput(dekInput);
-    if (normalizedKey.length === 0) {
-      setErrorMessage('Please enter the Family Pass key from your invitation link.');
-      return;
-    }
 
     setIsOpening(true);
     setErrorMessage(null);
 
     try {
-      if (selectedFile !== null) {
-        const { manifest, media } = await openRelic(selectedFile.bytes, normalizedKey);
-        const contentHash = await sha256Bytes32(selectedFile.bytes);
-        const { mediaUrls, objectUrls } = buildMediaBlobUrls(manifest, media);
-        const paddedArchiveNo = /^\d+$/.test(relicId) ? relicId.padStart(3, '0') : relicId;
-
-        setUnlocked({
-          manifest,
-          mediaUrls,
-          objectUrls,
-          encryptedBytes: selectedFile.bytes,
-          deed: {
-            archiveNumber: paddedArchiveNo,
-            keeperDisplay: 'Family Keeper',
-            statusLabel: 'Private Family Pass',
-            dualArchivingLabel: 'Local Archive Verified',
-            primaryUri: 'Local .relic.enc archive',
-            mirrorUri: '',
-            contentHash,
-            registryRelicId: relicId,
-            networkLabel: 'Offline Local File',
-          },
-        });
-      } else {
-        const opened = await resolveAndOpenRelicById({
-          relicId,
-          dekBase58: normalizedKey,
-        });
-        const { mediaUrls, objectUrls } = buildMediaBlobUrls(opened.manifest, opened.media);
-        setUnlocked({
-          manifest: opened.manifest,
-          mediaUrls,
-          objectUrls,
-          deed: opened.deed,
-          encryptedBytes: opened.encrypted,
-        });
-      }
+      const payload = await unlockRelicFromInput({
+        relicId,
+        keyInput: dekInput,
+        selectedFile,
+      });
+      const { mediaUrls, objectUrls } = buildMediaBlobUrls(payload.manifest, payload.media);
+      setUnlocked({
+        manifest: payload.manifest,
+        mediaUrls,
+        objectUrls,
+        deed: payload.deed,
+        encryptedBytes: payload.encryptedBytes,
+      });
     } catch (err) {
       setErrorMessage(formatUnlockError(err));
     } finally {
@@ -261,109 +296,132 @@ export function RelicRouteView({ relicId }: RelicRouteViewProps) {
     );
   }
 
+  const paddedArchiveId = /^\d+$/.test(relicId) ? relicId.padStart(3, '0') : relicId;
+
   return (
     <SunlitCanvas className="px-gutter-lg sm:px-gutter-2xl py-gutter-lg">
-      <header className="relative z-10 w-full max-w-[820px] mx-auto flex items-center justify-between border-b border-light-outline pb-gutter-md">
+      <header className="relative z-10 w-full max-w-[820px] mx-auto flex items-center justify-between border-b border-[#D9D0BE] pb-gutter-md">
         <AppLink
           to="/"
-          className="font-display wordmark-serif text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm"
+          className="font-display wordmark-serif text-[#1C1A17] hover:text-[#7A4E2D] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] rounded-sm"
         >
           Quiet Monument
         </AppLink>
         <AppLink
           to="/example"
-          className="font-body text-body-md text-light-on-surface-variant hover:text-light-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm"
+          className="font-body text-[14px] text-[#5A5247] hover:text-[#1C1A17] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] rounded-sm"
         >
           View Example Monument
         </AppLink>
       </header>
 
-      <main className="relative z-10 w-full max-w-[640px] mx-auto my-auto py-gutter-xl">
-        <div className="bg-archival-sheet border border-archival-rule passport-card-shadow rounded-sm p-gutter-lg sm:p-gutter-xl">
-          <p className="font-label text-label-sm uppercase text-amber-text mb-gutter-sm">
-            FAMILY PASS · ARCHIVE NO. {relicId}
+      <main className="relative z-10 w-full max-w-[580px] mx-auto my-auto py-gutter-xl">
+        <div className="bg-[#FBF9F4] border border-[#D9D0BE] passport-card-shadow rounded-xl p-6 sm:p-9">
+          <p className="font-label text-[12px] tracking-[0.12em] uppercase text-[#7A4E2D] mb-2">
+            ARCHIVE NO. {paddedArchiveId}
           </p>
-          <h1 className="font-display text-display-lg-mobile text-light-on-surface mb-gutter-md">
-            {autoResolving ? 'Opening Private Monument...' : 'Open This Private Monument'}
+          <h1 className="font-display text-[32px] leading-[38px] tracking-[-0.015em] text-[#1C1A17] mb-2.5">
+            {autoResolving ? 'Opening Private Monument...' : 'Enter your Family Pass key'}
           </h1>
-          <p className="font-body text-body-md text-light-on-surface-variant text-pretty mb-gutter-lg">
+          <p className="font-body text-[15px] leading-relaxed text-[#5A5247] text-pretty mb-6">
             {autoResolving
               ? 'Verifying archive integrity and decrypting locally in your browser.'
-              : 'Enter the Family Pass key from your invitation link or select a saved .relic.enc archive file to open it directly in your browser.'}
+              : 'Paste the Recovery Key from your printed passport or the full Family Pass link. Your key stays strictly on this device.'}
           </p>
 
-          {fragmentKey !== null ? (
-            <div className="mb-gutter-lg px-gutter-md py-gutter-sm bg-cotton border border-sage/50 rounded-sm font-label text-label-sm text-light-on-surface">
-              Family Pass key detected securely from the URL fragment (#k=...).
-            </div>
-          ) : (
-            <div className="mb-gutter-lg px-gutter-md py-gutter-sm bg-cotton border border-archival-rule rounded-sm font-body text-[14px] text-light-on-surface-variant">
-              No key found in the URL fragment. Keys are read only after{' '}
-              <code className="font-label">#k=</code> and never from query links.
+          {fragmentKey !== null && (
+            <div className="mb-5 px-4 py-2.5 bg-[#F5F0E6] border border-[#D9D0BE] rounded-lg font-body text-[14px] text-[#4E5947]">
+              Family Pass key detected from your link.
             </div>
           )}
 
           {errorMessage !== null && (
             <div
               role="alert"
-              className="mb-gutter-lg px-gutter-md py-gutter-sm bg-[#FBF5EC] border border-amber-stroke rounded-sm font-body text-[14px] text-[#6B3B12]"
+              className="mb-5 px-4 py-3 bg-[#FDF2EE] border border-[#C97A63] rounded-lg font-body text-[14px] text-[#8A2C17]"
             >
               {errorMessage}
             </div>
           )}
 
           {!autoResolving && (
-            <form onSubmit={(e) => void handleUnlock(e)} className="flex flex-col gap-gutter-lg">
-              <label className="flex flex-col gap-gutter-xs">
-                <span className="font-label text-label-sm uppercase text-light-on-surface-variant">
-                  Local Archive File (.relic.enc, optional if stored on shelf)
-                </span>
+            <form onSubmit={(e) => void handleUnlock(e)} className="flex flex-col gap-5">
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="relic-family-pass-key"
+                  className="font-body text-[14px] font-medium text-[#1C1A17]"
+                >
+                  Family Pass key
+                </label>
                 <input
-                  type="file"
-                  accept=".enc,.relic.enc,application/octet-stream"
-                  onChange={(e) => void handleFileChange(e)}
-                  className="block w-full bg-cotton border border-archival-rule rounded-sm px-gutter-md py-gutter-sm font-label text-label-lg text-light-on-surface file:mr-4 file:border-0 file:bg-cotton-inset file:px-3 file:py-1.5 file:rounded-full file:font-label file:text-label-sm file:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
-                />
-                {selectedFile !== null && (
-                  <span className="font-label text-label-sm text-light-on-surface-variant">
-                    Selected: {selectedFile.name} ({selectedFile.bytes.byteLength} bytes)
-                  </span>
-                )}
-              </label>
-
-              <label className="flex flex-col gap-gutter-xs">
-                <span className="font-label text-label-sm uppercase text-light-on-surface-variant">
-                  Family Pass Key
-                </span>
-                <input
+                  id="relic-family-pass-key"
                   type="text"
                   value={dekInput}
                   onChange={(e) => setDekInput(e.target.value)}
-                  placeholder="Paste Base58 Family Pass key"
+                  placeholder="Paste Recovery Key or full Family Pass link"
+                  autoFocus={fragmentKey === null}
                   autoComplete="off"
                   spellCheck={false}
-                  className="w-full bg-cotton border border-archival-rule rounded-sm px-gutter-md py-gutter-sm font-label text-label-lg text-light-on-surface focus:outline-none focus:ring-2 focus:ring-sage"
+                  className="qm-input font-label text-[14px] text-[#1C1A17]"
                 />
-              </label>
+              </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-gutter-md pt-gutter-xs">
+              <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
                 <button
                   type="submit"
                   disabled={isOpening}
-                  className="inline-flex items-center justify-center bg-light-on-surface text-light-on-primary hover:bg-light-on-surface/90 disabled:opacity-55 rounded-full px-gutter-lg py-gutter-sm transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage cursor-pointer"
+                  className="qm-btn-primary rounded-full px-6 disabled:opacity-60 cursor-pointer disabled:cursor-wait"
                 >
-                  <span className="font-label text-label-lg">
-                    {isOpening ? 'Opening Monument...' : 'Open Monument'}
-                  </span>
+                  {isOpening ? 'Opening Monument...' : 'Open Monument'}
                 </button>
 
                 <AppLink
                   to="/"
-                  className="font-body text-body-md text-light-on-surface-variant hover:text-light-on-surface transition-colors"
+                  className="font-body text-[14px] text-[#5A5247] hover:text-[#1C1A17] transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D]"
                 >
                   Return to Cover
                 </AppLink>
               </div>
+
+              <details className="mt-2 pt-4 border-t border-[#D9D0BE]">
+                <summary className="cursor-pointer font-body text-[14px] text-[#5A5247] hover:text-[#1C1A17] transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] rounded-sm">
+                  Opening an offline .relic.enc file instead?
+                </summary>
+                <div className="mt-3 flex flex-col gap-2">
+                  <p className="font-body text-[13px] text-[#5A5247] leading-relaxed">
+                    Leave this empty to open the monument directly from permanent storage. Select a
+                    saved <code className="font-label text-[12px]">.relic.enc</code> file only if
+                    you want to open an offline backup copy from this device.
+                  </p>
+                  <label
+                    htmlFor="relic-local-archive-file"
+                    className="font-body text-[14px] font-medium text-[#1C1A17] mt-1"
+                  >
+                    Local archive file (.relic.enc)
+                  </label>
+                  <input
+                    id="relic-local-archive-file"
+                    type="file"
+                    accept=".enc,.relic.enc,application/octet-stream"
+                    onChange={(e) => void handleFileChange(e)}
+                    className="block w-full bg-[#F5F0E6] border border-[#8C8272] rounded-lg px-3.5 py-2.5 font-body text-[14px] text-[#1C1A17] file:mr-4 file:border-0 file:bg-[#EFEAE0] file:px-3 file:py-1.5 file:rounded-full file:font-body file:text-[13px] file:font-medium file:text-[#1C1A17] hover:border-[#5A5247] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D]"
+                  />
+                  {selectedFile !== null && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <span className="font-body text-[13px] text-[#5A5247]">
+                        Selected: {selectedFile.name} ({selectedFile.bytes.byteLength} bytes)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedFile(null)}
+                        className="font-body text-[13px] font-medium text-[#7A4E2D] hover:underline underline-offset-4 cursor-pointer"
+                      >
+                        Clear file
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </details>
             </form>
           )}
         </div>

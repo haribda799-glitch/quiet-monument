@@ -7,18 +7,21 @@ import {
   type ConnectedWallet,
   type PrivyClientConfig,
 } from '@privy-io/react-auth';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { getAddress } from 'viem';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { getAddress, type Chain } from 'viem';
 import { baseSepolia } from 'viem/chains';
 import {
   BASE_SEPOLIA_CHAIN_ID,
   getActiveNetworkConfig,
+  getActiveZeroGChain,
 } from '../config/network.js';
 import { LOCAL_SANDBOX_KEEPER_ADDRESS } from '../services/chain.js';
 import {
   KeeperSessionContext,
+  makeBaseSepoliaTarget,
   parseWalletChainId,
-  switchPrivyWalletToBaseSepolia,
+  switchPrivyWalletToChain,
+  viemChainToTarget,
   type Eip1193Provider,
   type KeeperSession,
   type KeeperWalletOption,
@@ -114,10 +117,10 @@ export function resolveActiveKeeperWallet<
   return wallets[0] ?? null;
 }
 
-function buildPrivyConfig(): PrivyClientConfig {
+function buildPrivyConfig(activeZeroGChain: Chain): PrivyClientConfig {
   return {
     defaultChain: baseSepolia,
-    supportedChains: [baseSepolia],
+    supportedChains: [baseSepolia, activeZeroGChain],
     loginMethods: ['email', 'google', 'apple', 'wallet'],
     embeddedWallets: {
       ethereum: {
@@ -146,9 +149,13 @@ function toWalletOption(wallet: ConnectedWallet): KeeperWalletOption {
 
 function PrivySessionBridge({
   rpcUrl,
+  zeroGChain,
+  zeroGRpcUrl,
   children,
 }: {
   rpcUrl: string;
+  zeroGChain: Chain;
+  zeroGRpcUrl: string;
   children: ReactNode;
 }) {
   const { ready, authenticated, user, logout } = usePrivy();
@@ -231,6 +238,8 @@ function PrivySessionBridge({
       }),
     [ethereumWallets, selectedAddress, userHasEmbeddedWallet],
   );
+  const activePrivyWalletRef = useRef<ConnectedWallet | null>(null);
+  activePrivyWalletRef.current = activePrivyWallet;
 
   const activeOption = useMemo<KeeperWalletOption | null>(() => {
     if (activePrivyWallet === null) {
@@ -254,26 +263,49 @@ function PrivySessionBridge({
     connectWallet();
   }, [connectWallet]);
 
-  const switchToBaseSepolia = useCallback(async () => {
-    if (activePrivyWallet === null) {
+  const switchToBaseSepolia = useCallback(async (): Promise<Eip1193Provider> => {
+    const wallet = activePrivyWalletRef.current;
+    if (wallet === null) {
       throw new Error('Please sign in as Keeper before switching networks.');
     }
-    await switchPrivyWalletToBaseSepolia(
+    return await switchPrivyWalletToChain(
       {
-        switchChain: (targetChainId) => activePrivyWallet.switchChain(targetChainId),
+        chainId: wallet.chainId,
+        walletClientType: wallet.walletClientType,
+        switchChain: (targetChainId) =>
+          (activePrivyWalletRef.current ?? wallet).switchChain(targetChainId),
         getEthereumProvider: async () =>
-          (await activePrivyWallet.getEthereumProvider()) as unknown as Eip1193Provider,
+          (await (activePrivyWalletRef.current ?? wallet).getEthereumProvider()) as unknown as Eip1193Provider,
       },
-      rpcUrl,
+      makeBaseSepoliaTarget(rpcUrl),
     );
-  }, [activePrivyWallet, rpcUrl]);
+  }, [rpcUrl]);
+
+  const switchToZeroGChain = useCallback(async (): Promise<Eip1193Provider> => {
+    const wallet = activePrivyWalletRef.current;
+    if (wallet === null) {
+      throw new Error('Please sign in as Keeper before switching networks.');
+    }
+    return await switchPrivyWalletToChain(
+      {
+        chainId: wallet.chainId,
+        walletClientType: wallet.walletClientType,
+        switchChain: (targetChainId) =>
+          (activePrivyWalletRef.current ?? wallet).switchChain(targetChainId),
+        getEthereumProvider: async () =>
+          (await (activePrivyWalletRef.current ?? wallet).getEthereumProvider()) as unknown as Eip1193Provider,
+      },
+      viemChainToTarget(zeroGChain, zeroGRpcUrl),
+    );
+  }, [zeroGChain, zeroGRpcUrl]);
 
   const getEip1193Provider = useCallback(async (): Promise<Eip1193Provider> => {
-    if (activePrivyWallet === null) {
+    const wallet = activePrivyWalletRef.current;
+    if (wallet === null) {
       throw new Error('Please sign in as Keeper before issuing an Ownership Deed.');
     }
-    return (await activePrivyWallet.getEthereumProvider()) as unknown as Eip1193Provider;
-  }, [activePrivyWallet]);
+    return (await wallet.getEthereumProvider()) as unknown as Eip1193Provider;
+  }, []);
 
   const signOut = useCallback(async () => {
     applyExplicitSelection(null);
@@ -298,6 +330,7 @@ function PrivySessionBridge({
       connectExternalWallet,
       selectWallet,
       switchToBaseSepolia,
+      switchToZeroGChain,
       getEip1193Provider,
       signOut,
     }),
@@ -313,6 +346,7 @@ function PrivySessionBridge({
       connectExternalWallet,
       selectWallet,
       switchToBaseSepolia,
+      switchToZeroGChain,
       getEip1193Provider,
       signOut,
     ],
@@ -329,7 +363,8 @@ function PrivySessionBridge({
  */
 export function KeeperAuthProvider({ children }: { children: ReactNode }) {
   const networkConfig = useMemo(() => getActiveNetworkConfig(), []);
-  const privyConfig = useMemo(() => buildPrivyConfig(), []);
+  const activeZeroGChain = useMemo(() => getActiveZeroGChain(networkConfig), [networkConfig]);
+  const privyConfig = useMemo(() => buildPrivyConfig(activeZeroGChain), [activeZeroGChain]);
 
   const sandboxSession = useMemo<KeeperSession>(
     () => ({
@@ -351,6 +386,9 @@ export function KeeperAuthProvider({ children }: { children: ReactNode }) {
         // Local Sandbox mode has a single local keeper account.
       },
       switchToBaseSepolia: async () => {
+        // Already on virtual sandbox network.
+      },
+      switchToZeroGChain: async () => {
         // Already on virtual sandbox network.
       },
       getEip1193Provider: async () => {
@@ -385,6 +423,9 @@ export function KeeperAuthProvider({ children }: { children: ReactNode }) {
       switchToBaseSepolia: async () => {
         throw new Error('Set VITE_PRIVY_APP_ID in apps/web/.env to sign in as Keeper.');
       },
+      switchToZeroGChain: async () => {
+        throw new Error('Set VITE_PRIVY_APP_ID in apps/web/.env to sign in as Keeper.');
+      },
       getEip1193Provider: async () => {
         throw new Error('Set VITE_PRIVY_APP_ID in apps/web/.env to sign in as Keeper.');
       },
@@ -413,7 +454,13 @@ export function KeeperAuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <PrivyProvider appId={networkConfig.privyAppId} config={privyConfig}>
-      <PrivySessionBridge rpcUrl={networkConfig.rpcUrl}>{children}</PrivySessionBridge>
+      <PrivySessionBridge
+        rpcUrl={networkConfig.rpcUrl}
+        zeroGChain={activeZeroGChain}
+        zeroGRpcUrl={networkConfig.zeroGRpcUrl}
+      >
+        {children}
+      </PrivySessionBridge>
     </PrivyProvider>
   );
 }

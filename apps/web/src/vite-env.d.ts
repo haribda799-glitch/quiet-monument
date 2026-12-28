@@ -9,6 +9,12 @@ interface ImportMetaEnv {
   readonly VITE_ARWEAVE_GATEWAY_URL?: string;
   readonly VITE_TURBO_UPLOAD_URL?: string;
   readonly VITE_TURBO_PAYMENT_URL?: string;
+  readonly VITE_0G_MODE?: string;
+  readonly VITE_0G_CHAIN_ID?: string;
+  readonly VITE_0G_RPC_URL?: string;
+  readonly VITE_0G_INDEXER_URL?: string;
+  readonly VITE_0G_EXPLORER_URL?: string;
+  readonly VITE_0G_MAX_PRIORITY_FEE_GWEI?: string;
 }
 
 interface ImportMeta {

@@ -1,11 +1,38 @@
 import { createContext, useContext } from 'react';
-import { getAddress } from 'viem';
+import { getAddress, type Chain } from 'viem';
 import {
   BASE_SEPOLIA_CHAIN_ID,
-  BASE_SEPOLIA_CHAIN_ID_HEX,
   BASE_SEPOLIA_EXPLORER_URL,
   DEFAULT_BASE_SEPOLIA_RPC_URL,
 } from '../config/network.js';
+
+export interface EvmChainTarget {
+  readonly id: number;
+  readonly name: string;
+  readonly nativeCurrency: {
+    readonly name: string;
+    readonly symbol: string;
+    readonly decimals: number;
+  };
+  readonly rpcUrls: readonly string[];
+  readonly blockExplorerUrls?: readonly string[];
+}
+
+export function viemChainToTarget(chain: Chain, rpcUrlOverride?: string): EvmChainTarget {
+  const rpcUrl = rpcUrlOverride?.trim() || chain.rpcUrls.default.http[0] || '';
+  const explorerUrl = chain.blockExplorers?.default.url;
+  return {
+    id: chain.id,
+    name: chain.name,
+    nativeCurrency: {
+      name: chain.nativeCurrency.name,
+      symbol: chain.nativeCurrency.symbol,
+      decimals: chain.nativeCurrency.decimals,
+    },
+    rpcUrls: rpcUrl.length > 0 ? [rpcUrl] : chain.rpcUrls.default.http,
+    ...(explorerUrl !== undefined ? { blockExplorerUrls: [explorerUrl] } : {}),
+  };
+}
 
 export interface Eip1193RequestArgs {
   readonly method: string;
@@ -27,8 +54,49 @@ export interface ConnectedKeeperAccount {
 }
 
 export interface SwitchableKeeperWallet {
+  readonly chainId?: string | number | null;
+  readonly walletClientType?: string;
   switchChain(targetChainId: number | `0x${string}`): Promise<void>;
   getEthereumProvider(): Promise<Eip1193Provider>;
+}
+
+export interface SwitchPrivyWalletOptions {
+  verifyLiveChainId?: boolean;
+  pollIntervalMs?: number;
+  pollTimeoutMs?: number;
+}
+
+export class KeeperChainSwitchError extends Error {
+  readonly targetChainName: string;
+  readonly expectedChainId: number;
+  readonly actualChainId: number | null;
+  readonly technicalDetail: string;
+
+  constructor(params: {
+    targetChainName: string;
+    expectedChainId: number;
+    actualChainId: number | null;
+    message?: string;
+    technicalDetail?: string;
+    cause?: unknown;
+  }) {
+    const defaultMessage = `Could not switch your account to ${params.targetChainName}. Please try again.`;
+    super(
+      params.message ?? defaultMessage,
+      params.cause !== undefined ? { cause: params.cause } : undefined,
+    );
+    this.name = 'KeeperChainSwitchError';
+    this.targetChainName = params.targetChainName;
+    this.expectedChainId = params.expectedChainId;
+    this.actualChainId = params.actualChainId;
+    this.technicalDetail =
+      params.technicalDetail ??
+      `Expected expectedChainId=${params.expectedChainId} (${params.targetChainName}), got actualChainId=${String(params.actualChainId)}.`;
+  }
+}
+
+export function toHexChainId(chainId: number): `0x${string}` {
+  return `0x${chainId.toString(16)}`;
 }
 
 export type KeeperAuthProviderKind = 'privy' | 'sandbox' | 'missing-config';
@@ -53,7 +121,8 @@ export interface KeeperSession {
   signIn: () => void;
   connectExternalWallet: () => void;
   selectWallet: (address: `0x${string}`) => void;
-  switchToBaseSepolia: () => Promise<void>;
+  switchToBaseSepolia: () => Promise<Eip1193Provider | void>;
+  switchToZeroGChain: () => Promise<Eip1193Provider | void>;
   getEip1193Provider: () => Promise<Eip1193Provider>;
   signOut: () => Promise<void>;
 }
@@ -77,6 +146,9 @@ const DEFAULT_FALLBACK_SESSION: KeeperSession = {
     // No-op when KeeperAuthProvider is not mounted.
   },
   switchToBaseSepolia: async () => {
+    throw new Error('Keeper sign-in is not configured yet.');
+  },
+  switchToZeroGChain: async () => {
     throw new Error('Keeper sign-in is not configured yet.');
   },
   getEip1193Provider: async () => {
@@ -247,7 +319,13 @@ export function isUnrecognizedChainError(err: unknown): boolean {
 }
 
 export function formatKeeperProviderError(err: unknown): string {
-  if (err instanceof Error && err.name === 'InsufficientStorageCreditsError') {
+  if (
+    err instanceof Error &&
+    (err.name === 'InsufficientStorageCreditsError' ||
+      err.name === 'InsufficientZeroGBalanceError' ||
+      err.name === 'KeeperChainSwitchError' ||
+      err.name === 'ZeroGMirrorError')
+  ) {
     return err.message;
   }
 
@@ -276,7 +354,10 @@ export function formatKeeperProviderError(err: unknown): string {
     firstLine.length === 0 ||
     firstLine.length > 180 ||
     firstLine.includes('{') ||
-    /\b(nft|mint|gas|wallet|blockchain|hash|token|seed phrase)\b/i.test(firstLine)
+    /\b(nft|mint|gas|wallet|blockchain|hash|token|seed phrase|network_error|call_exception)\b/i.test(
+      firstLine,
+    ) ||
+    /network changed/i.test(firstLine)
   ) {
     return 'Could not complete confirmation with your Keeper account. Please check your connection and try again.';
   }
@@ -284,26 +365,52 @@ export function formatKeeperProviderError(err: unknown): string {
   return firstLine;
 }
 
-export async function addBaseSepoliaChain(
+export async function addEvmChain(
   provider: Eip1193Provider,
-  rpcUrl: string = DEFAULT_BASE_SEPOLIA_RPC_URL,
+  target: EvmChainTarget,
 ): Promise<void> {
+  const chainIdHex = toHexChainId(target.id);
   await provider.request({
     method: 'wallet_addEthereumChain',
     params: [
       {
-        chainId: BASE_SEPOLIA_CHAIN_ID_HEX,
-        chainName: 'Base Sepolia',
+        chainId: chainIdHex,
+        chainName: target.name,
         nativeCurrency: {
-          name: 'Ether',
-          symbol: 'ETH',
-          decimals: 18,
+          name: target.nativeCurrency.name,
+          symbol: target.nativeCurrency.symbol,
+          decimals: target.nativeCurrency.decimals,
         },
-        rpcUrls: [rpcUrl],
-        blockExplorerUrls: [BASE_SEPOLIA_EXPLORER_URL],
+        rpcUrls: [...target.rpcUrls],
+        ...(target.blockExplorerUrls !== undefined
+          ? { blockExplorerUrls: [...target.blockExplorerUrls] }
+          : {}),
       },
     ],
   });
+}
+
+export function makeBaseSepoliaTarget(
+  rpcUrl: string = DEFAULT_BASE_SEPOLIA_RPC_URL,
+): EvmChainTarget {
+  return {
+    id: BASE_SEPOLIA_CHAIN_ID,
+    name: 'Base Sepolia',
+    nativeCurrency: {
+      name: 'Ether',
+      symbol: 'ETH',
+      decimals: 18,
+    },
+    rpcUrls: [rpcUrl],
+    blockExplorerUrls: [BASE_SEPOLIA_EXPLORER_URL],
+  };
+}
+
+export async function addBaseSepoliaChain(
+  provider: Eip1193Provider,
+  rpcUrl: string = DEFAULT_BASE_SEPOLIA_RPC_URL,
+): Promise<void> {
+  await addEvmChain(provider, makeBaseSepoliaTarget(rpcUrl));
 }
 
 /**
@@ -330,70 +437,249 @@ export async function getConnectedKeeperAccount(
 }
 
 /**
- * Ensures an EIP-1193 provider is connected to Base Sepolia (`0x14a34`).
+ * Ensures an EIP-1193 provider is connected to `target`.
  * Falls back to `wallet_addEthereumChain` on code `4902` or unrecognized-chain errors.
  */
-export async function ensureBaseSepoliaChain(
+export async function ensureEvmChain(
   provider: Eip1193Provider,
-  rpcUrl: string = DEFAULT_BASE_SEPOLIA_RPC_URL,
+  target: EvmChainTarget,
 ): Promise<void> {
+  const chainIdHex = toHexChainId(target.id);
   try {
     await provider.request({
       method: 'wallet_switchEthereumChain',
-      params: [{ chainId: BASE_SEPOLIA_CHAIN_ID_HEX }],
+      params: [{ chainId: chainIdHex }],
     });
   } catch (err) {
     const code = extractProviderErrorCode(err);
     if (code === 4001) {
-      throw new Error('Switching to Base Sepolia was cancelled.');
+      throw new Error(`Switching to ${target.name} was cancelled.`);
     }
     if (!isUnrecognizedChainError(err)) {
       throw new Error(formatKeeperProviderError(err));
     }
 
     try {
-      await addBaseSepoliaChain(provider, rpcUrl);
+      await addEvmChain(provider, target);
     } catch (addErr) {
       const addCode = extractProviderErrorCode(addErr);
       if (addCode === 4001) {
-        throw new Error('Switching to Base Sepolia was cancelled.');
+        throw new Error(`Switching to ${target.name} was cancelled.`);
       }
       throw new Error(formatKeeperProviderError(addErr));
     }
   }
 }
 
+export async function ensureBaseSepoliaChain(
+  provider: Eip1193Provider,
+  rpcUrl: string = DEFAULT_BASE_SEPOLIA_RPC_URL,
+): Promise<void> {
+  await ensureEvmChain(provider, makeBaseSepoliaTarget(rpcUrl));
+}
+
+function delayMs(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+async function readLiveProviderChainId(provider: Eip1193Provider): Promise<number | null> {
+  try {
+    const raw = await provider.request({ method: 'eth_chainId' });
+    return parseWalletChainId(raw);
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Switches a Privy `ConnectedWallet` (embedded or external) to Base Sepolia (`84532`).
- * If an external extension (such as Rabby) throws an unrecognized-chain error without
- * code `4902`, registers Base Sepolia via `wallet_addEthereumChain` and retries `switchChain`.
+ * Switches a Privy `ConnectedWallet` (embedded or external) to `target`.
+ * Verifies live `eth_chainId` directly on the EIP-1193 provider (never trusting
+ * cached `wallet.chainId` alone), falls through to direct `wallet_switchEthereumChain`
+ * when needed, polls until the provider matches `target.id`, and returns the verified provider.
  */
+export async function switchPrivyWalletToChain(
+  wallet: SwitchableKeeperWallet,
+  target: EvmChainTarget,
+  options: SwitchPrivyWalletOptions = {},
+): Promise<Eip1193Provider> {
+  const verifyLiveChainId = options.verifyLiveChainId ?? true;
+
+  if (!verifyLiveChainId) {
+    try {
+      await wallet.switchChain(target.id);
+      return await wallet.getEthereumProvider();
+    } catch (err) {
+      const code = extractProviderErrorCode(err);
+      if (code === 4001) {
+        throw new Error(`Switching to ${target.name} was cancelled.`);
+      }
+      if (!isUnrecognizedChainError(err)) {
+        throw new Error(formatKeeperProviderError(err));
+      }
+
+      try {
+        const provider = await wallet.getEthereumProvider();
+        await addEvmChain(provider, target);
+        await wallet.switchChain(target.id);
+        return await wallet.getEthereumProvider();
+      } catch (retryErr) {
+        const retryCode = extractProviderErrorCode(retryErr);
+        if (retryCode === 4001) {
+          throw new Error(`Switching to ${target.name} was cancelled.`);
+        }
+        throw new Error(formatKeeperProviderError(retryErr));
+      }
+    }
+  }
+
+  const pollIntervalMs = options.pollIntervalMs ?? 150;
+  const pollTimeoutMs = options.pollTimeoutMs ?? 3_000;
+  const targetHex = toHexChainId(target.id);
+
+  const provider = await wallet.getEthereumProvider();
+  const liveChainIdBefore = await readLiveProviderChainId(provider);
+
+  console.info('[Quiet Monument · 0G]', 'switchPrivyWalletToChain', {
+    targetChainId: target.id,
+    walletChainId: wallet.chainId ?? null,
+    liveChainIdBefore,
+  });
+
+  if (liveChainIdBefore === target.id) {
+    console.info('[Quiet Monument · 0G]', 'switchPrivyWalletToChain:verified', {
+      targetChainId: target.id,
+      walletChainId: wallet.chainId ?? null,
+      liveChainIdBefore,
+      liveChainIdAfter: liveChainIdBefore,
+    });
+    return provider;
+  }
+
+  // 1) Request chain switch via Privy wallet wrapper (keeping unrecognized-chain fallback).
+  try {
+    await wallet.switchChain(target.id);
+  } catch (err) {
+    const code = extractProviderErrorCode(err);
+    if (code === 4001) {
+      throw new Error(`Switching to ${target.name} was cancelled.`);
+    }
+    if (!isUnrecognizedChainError(err)) {
+      const detail = collectErrorText(err) || getErrorMessageText(err);
+      throw new KeeperChainSwitchError({
+        targetChainName: target.name,
+        expectedChainId: target.id,
+        actualChainId: liveChainIdBefore,
+        technicalDetail: `wallet.switchChain(${target.id}) failed (expectedChainId=${target.id}, actualChainId=${String(liveChainIdBefore)}): ${detail}`,
+        cause: err,
+      });
+    }
+
+    try {
+      await addEvmChain(provider, target);
+      await wallet.switchChain(target.id);
+    } catch (retryErr) {
+      const retryCode = extractProviderErrorCode(retryErr);
+      if (retryCode === 4001) {
+        throw new Error(`Switching to ${target.name} was cancelled.`);
+      }
+      const detail = collectErrorText(retryErr) || getErrorMessageText(retryErr);
+      throw new KeeperChainSwitchError({
+        targetChainName: target.name,
+        expectedChainId: target.id,
+        actualChainId: liveChainIdBefore,
+        technicalDetail: `addEvmChain + wallet.switchChain(${target.id}) failed (expectedChainId=${target.id}, actualChainId=${String(liveChainIdBefore)}): ${detail}`,
+        cause: retryErr,
+      });
+    }
+  }
+
+  // 2) Re-fetch provider and verify live eth_chainId directly on it.
+  const postProvider = await wallet.getEthereumProvider();
+  let liveChainIdAfter = await readLiveProviderChainId(postProvider);
+
+  // 3) If postProvider still reports another chain, switch directly on postProvider.
+  if (liveChainIdAfter !== target.id) {
+    try {
+      await postProvider.request({
+        method: 'wallet_switchEthereumChain',
+        params: [{ chainId: targetHex }],
+      });
+    } catch (directErr) {
+      const code = extractProviderErrorCode(directErr);
+      if (code === 4001) {
+        throw new Error(`Switching to ${target.name} was cancelled.`);
+      }
+      if (!isUnrecognizedChainError(directErr)) {
+        const detail = collectErrorText(directErr) || getErrorMessageText(directErr);
+        throw new KeeperChainSwitchError({
+          targetChainName: target.name,
+          expectedChainId: target.id,
+          actualChainId: liveChainIdAfter,
+          technicalDetail: `Direct wallet_switchEthereumChain(${targetHex}) failed (expectedChainId=${target.id}, actualChainId=${String(liveChainIdAfter)}): ${detail}`,
+          cause: directErr,
+        });
+      }
+
+      try {
+        await addEvmChain(postProvider, target);
+        await postProvider.request({
+          method: 'wallet_switchEthereumChain',
+          params: [{ chainId: targetHex }],
+        });
+      } catch (addRetryErr) {
+        const addRetryCode = extractProviderErrorCode(addRetryErr);
+        if (addRetryCode === 4001) {
+          throw new Error(`Switching to ${target.name} was cancelled.`);
+        }
+        const detail = collectErrorText(addRetryErr) || getErrorMessageText(addRetryErr);
+        throw new KeeperChainSwitchError({
+          targetChainName: target.name,
+          expectedChainId: target.id,
+          actualChainId: liveChainIdAfter,
+          technicalDetail: `Direct addEvmChain + wallet_switchEthereumChain(${targetHex}) failed (expectedChainId=${target.id}, actualChainId=${String(liveChainIdAfter)}): ${detail}`,
+          cause: addRetryErr,
+        });
+      }
+    }
+
+    liveChainIdAfter = await readLiveProviderChainId(postProvider);
+  }
+
+  // 4) Poll briefly until postProvider reports target.id.
+  if (liveChainIdAfter !== target.id) {
+    const deadline = Date.now() + pollTimeoutMs;
+    while (liveChainIdAfter !== target.id && Date.now() < deadline) {
+      await delayMs(pollIntervalMs);
+      liveChainIdAfter = await readLiveProviderChainId(postProvider);
+    }
+  }
+
+  console.info('[Quiet Monument · 0G]', 'switchPrivyWalletToChain:verified', {
+    targetChainId: target.id,
+    walletChainId: wallet.chainId ?? null,
+    liveChainIdBefore,
+    liveChainIdAfter,
+  });
+
+  if (liveChainIdAfter !== target.id) {
+    throw new KeeperChainSwitchError({
+      targetChainName: target.name,
+      expectedChainId: target.id,
+      actualChainId: liveChainIdAfter,
+      technicalDetail: `Provider eth_chainId remained at actualChainId=${String(liveChainIdAfter)} instead of expectedChainId=${target.id} (${target.name}, walletClientType=${wallet.walletClientType ?? 'unknown'}).`,
+    });
+  }
+
+  return postProvider;
+}
+
 export async function switchPrivyWalletToBaseSepolia(
   wallet: SwitchableKeeperWallet,
   rpcUrl: string = DEFAULT_BASE_SEPOLIA_RPC_URL,
 ): Promise<void> {
-  try {
-    await wallet.switchChain(BASE_SEPOLIA_CHAIN_ID);
-    return;
-  } catch (err) {
-    const code = extractProviderErrorCode(err);
-    if (code === 4001) {
-      throw new Error('Switching to Base Sepolia was cancelled.');
-    }
-    if (!isUnrecognizedChainError(err)) {
-      throw new Error(formatKeeperProviderError(err));
-    }
-
-    try {
-      const provider = await wallet.getEthereumProvider();
-      await addBaseSepoliaChain(provider, rpcUrl);
-      await wallet.switchChain(BASE_SEPOLIA_CHAIN_ID);
-    } catch (retryErr) {
-      const retryCode = extractProviderErrorCode(retryErr);
-      if (retryCode === 4001) {
-        throw new Error('Switching to Base Sepolia was cancelled.');
-      }
-      throw new Error(formatKeeperProviderError(retryErr));
-    }
-  }
+  await switchPrivyWalletToChain(wallet, makeBaseSepoliaTarget(rpcUrl), {
+    verifyLiveChainId: false,
+  });
 }

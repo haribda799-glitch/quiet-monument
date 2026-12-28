@@ -1,6 +1,8 @@
 import {
   ContentHashMismatchError,
   buildFamilyPassUrl,
+  decodeDek,
+  normalizeRecoveryKeyInput,
   openRelic,
   sealRelic,
   sha256Bytes32,
@@ -25,11 +27,51 @@ import {
   type RelicRegistryAdapter,
   type RegistryWriteResult,
 } from './chain.js';
-import { draftToArchiveInput, saveDraft, type KeeperDraft } from './draftStore.js';
-import { defaultZeroGMirror, type ZeroGMirrorAdapter } from './storage0g.js';
+import {
+  draftToArchiveInput,
+  restoreDraftFromOpenedRelic,
+  saveDraft,
+  type KeeperDraft,
+} from './draftStore.js';
+import type { Eip1193Provider } from './keeperAccount.js';
+import {
+  DEFAULT_NETWORK_STEP_TIMEOUT_MS,
+  DEFAULT_ZEROG_UPLOAD_TIMEOUT_MS,
+  ZeroGMirrorError,
+  getActiveZeroGStorage,
+  isRealZeroGMirrorUri,
+  logZeroGStep,
+  withZeroGStepTimeout,
+  type ZeroGMirrorAdapter,
+} from './storage0g.js';
 import { getActiveArweaveStorage, type ArweaveStorageAdapter } from './storageArweave.js';
 
 export const DEFAULT_MIRROR_TIMEOUT_MS = 1500;
+
+/**
+ * Strictly volatile in-memory cache of Family Pass keys for the current tab session only.
+ * Keys are NEVER persisted to IndexedDB, localStorage, sessionStorage, Arweave, 0G, or Base.
+ */
+const sessionFamilyPassKeys = new Map<string, string>();
+
+export function rememberSessionFamilyPassKey(draftId: string, rawKey: string): string {
+  const normalized = normalizeRecoveryKeyInput(rawKey);
+  decodeDek(normalized);
+  sessionFamilyPassKeys.set(draftId, normalized);
+  return normalized;
+}
+
+export function getSessionFamilyPassKey(draftId: string): string | null {
+  return sessionFamilyPassKeys.get(draftId) ?? null;
+}
+
+export function clearSessionFamilyPassKey(draftId?: string): void {
+  if (draftId === undefined) {
+    sessionFamilyPassKeys.clear();
+  } else {
+    sessionFamilyPassKeys.delete(draftId);
+  }
+}
 
 export type SealingProgressStep =
   | 'encrypting'
@@ -49,6 +91,7 @@ export interface SealDraftResult {
   encrypted: Uint8Array;
   contentHash: `0x${string}`;
   dekBase58: string;
+  isNewKey: boolean;
   manifest: RelicManifest;
   primaryUri: string;
   primaryGatewayUrl?: string;
@@ -121,10 +164,263 @@ async function attemptMirrorWithTimeout(
  *    committed inside the single registry transaction (never blocks if 0G fails or times out).
  * 5. Register / publish edition on `RelicRegistryAdapter` in one confirmation.
  */
+export type ZeroGMirrorSyncStage =
+  | 'fetching-archive'
+  | 'switching-0g'
+  | 'uploading-0g'
+  | 'resuming-0g'
+  | 'switching-base'
+  | 'updating-registry';
+
+export interface SyncZeroGMirrorResult {
+  mirrorUri: string;
+  zeroGTxHash?: string;
+  registryTxHash?: `0x${string}`;
+  record: RelicRecord;
+}
+
+function isEip1193Provider(value: unknown): value is Eip1193Provider {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { request?: unknown }).request === 'function'
+  );
+}
+
+/**
+ * Detached post-sealing 0G Storage backup mirror workflow.
+ * Verifies the `.relic.enc` SHA-256 against `expectedContentHash` before switching networks
+ * or touching any Keeper account, uploads to 0G Storage, returns to Base Sepolia, and
+ * records `mirror_uri` on `FamilyRelicRegistry.vy` via `set_mirror_uri`.
+ */
+export async function syncZeroGMirrorForRelic(params: {
+  relicId: number;
+  encryptedBytes?: Uint8Array;
+  primaryUri: string;
+  expectedContentHash: `0x${string}`;
+  switchToZeroG: () => Promise<Eip1193Provider | void>;
+  switchToBase: () => Promise<Eip1193Provider | void>;
+  getSigner: (verifiedProvider?: Eip1193Provider) => Promise<KeeperSigner>;
+  walletHint?: string;
+  adapters?: SealingAdapters;
+  timeouts?: { networkStepMs?: number; uploadMs?: number };
+  onProgress?: (stage: ZeroGMirrorSyncStage, substatus?: string) => void;
+}): Promise<SyncZeroGMirrorResult> {
+  const networkConfig = getActiveNetworkConfig();
+  const arweave = params.adapters?.arweave ?? getActiveArweaveStorage(networkConfig);
+  const zerog = params.adapters?.zerog ?? getActiveZeroGStorage(networkConfig);
+  const chain = params.adapters?.chain ?? getActiveRegistryAdapter();
+  const networkStepMs = params.timeouts?.networkStepMs ?? DEFAULT_NETWORK_STEP_TIMEOUT_MS;
+  const uploadMs = params.timeouts?.uploadMs ?? DEFAULT_ZEROG_UPLOAD_TIMEOUT_MS;
+  const requireRealUri =
+    networkConfig.zeroGMode !== 'sandbox' || !zerog.isSandbox;
+  const switchZeroGLabel =
+    networkConfig.zeroGMode === 'mainnet'
+      ? '3. switch to 0G Mainnet'
+      : '3. switch to 0G Galileo';
+
+  let currentStage: ZeroGMirrorSyncStage = 'fetching-archive';
+  const reportStage = (stage: ZeroGMirrorSyncStage, substatus?: string) => {
+    currentStage = stage;
+    params.onProgress?.(stage, substatus);
+  };
+
+  try {
+    if (networkConfig.zeroGMode !== 'sandbox' && zerog.isSandbox) {
+      throw new ZeroGMirrorError(
+        'Live 0G backup storage is not available right now. Your primary monument remains safely sealed.',
+        `Refusing to use LocalSandboxZeroGAdapter while zeroGMode="${networkConfig.zeroGMode}"`,
+      );
+    }
+
+    reportStage('fetching-archive');
+    logZeroGStep(
+      '1. fetch archive',
+      params.encryptedBytes !== undefined
+        ? { source: 'memory', byteLength: params.encryptedBytes.byteLength }
+        : { source: params.primaryUri },
+    );
+    const bytes =
+      params.encryptedBytes ??
+      (await withZeroGStepTimeout(
+        arweave.fetchEncryptedRelic(params.primaryUri),
+        networkStepMs,
+        '1. fetch archive',
+        () => params.primaryUri,
+      ));
+
+    logZeroGStep('2. verify sha256', { expectedContentHash: params.expectedContentHash });
+    const actualHash = await sha256Bytes32(bytes);
+    if (actualHash.toLowerCase() !== params.expectedContentHash.toLowerCase()) {
+      throw new ContentHashMismatchError(
+        `Archive checksum mismatch before 0G mirror upload (expected ${params.expectedContentHash}, got ${actualHash}).`,
+      );
+    }
+    logZeroGStep('2. verify sha256', { verified: true, actualHash });
+
+    let mirrorUri: string;
+    let zeroGTxHash: string | undefined;
+
+    const alreadySynced =
+      zerog.findAlreadySyncedMirror !== undefined
+        ? await zerog.findAlreadySyncedMirror(bytes)
+        : null;
+
+    if (alreadySynced !== null) {
+      logZeroGStep('3. 0G archive already synced on indexer (skipping upload)', {
+        uri: alreadySynced.uri,
+        txHash: alreadySynced.txHash,
+      });
+      mirrorUri = alreadySynced.uri;
+      zeroGTxHash = alreadySynced.txHash;
+      if (requireRealUri && !isRealZeroGMirrorUri(mirrorUri)) {
+        throw new ZeroGMirrorError(
+          '0G Storage returned an unexpected archive pointer. Your primary monument remains safely sealed.',
+          `Refusing to persist non-0G mirror URI "${mirrorUri}" in live mode`,
+        );
+      }
+      reportStage('updating-registry');
+    } else {
+      try {
+        reportStage('switching-0g');
+        logZeroGStep(switchZeroGLabel, { chainId: networkConfig.zeroGChainId });
+        const maybeZeroGProvider = await withZeroGStepTimeout(
+          params.switchToZeroG(),
+          networkStepMs,
+          switchZeroGLabel,
+        );
+        const verifiedZeroGProvider = isEip1193Provider(maybeZeroGProvider)
+          ? maybeZeroGProvider
+          : undefined;
+
+        const rawZeroGSigner = await withZeroGStepTimeout(
+          params.getSigner(verifiedZeroGProvider),
+          networkStepMs,
+          switchZeroGLabel,
+          () => 'waiting for post-switch Keeper provider',
+        );
+        const zeroGSigner: KeeperSigner =
+          verifiedZeroGProvider !== undefined
+            ? { ...rawZeroGSigner, provider: verifiedZeroGProvider }
+            : rawZeroGSigner;
+        reportStage('uploading-0g');
+
+        if (zerog.uploadEncryptedRelic !== undefined) {
+          const uploaded = await zerog.uploadEncryptedRelic(bytes, {
+            signer: zeroGSigner,
+            ...(params.walletHint !== undefined ? { walletHint: params.walletHint } : {}),
+            onProgress: (uploadStage, sdkMsg) => {
+              if (uploadStage === 'resuming-0g') {
+                reportStage('resuming-0g', sdkMsg);
+              } else if (sdkMsg !== undefined) {
+                reportStage('uploading-0g', sdkMsg);
+              }
+            },
+          });
+          mirrorUri = uploaded.uri;
+          zeroGTxHash = uploaded.txHash;
+        } else {
+          const mirrored = await withZeroGStepTimeout(
+            zerog.mirrorEncryptedRelic(bytes, {
+              signer: zeroGSigner,
+              ...(params.walletHint !== undefined ? { walletHint: params.walletHint } : {}),
+              onProgress: (uploadStage, sdkMsg) => {
+                if (uploadStage === 'resuming-0g') {
+                  reportStage('resuming-0g', sdkMsg);
+                } else if (sdkMsg !== undefined) {
+                  reportStage('uploading-0g', sdkMsg);
+                }
+              },
+            }),
+            uploadMs,
+            '6. indexer.upload',
+          );
+          if (mirrored.status !== 'mirrored' || mirrored.uri === null) {
+            throw new ZeroGMirrorError(
+              mirrored.error ??
+                'Could not complete the backup copy on 0G Storage. Your primary monument remains safely sealed.',
+              mirrored.error,
+            );
+          }
+          mirrorUri = mirrored.uri;
+          zeroGTxHash = mirrored.txHash;
+        }
+
+        if (requireRealUri && !isRealZeroGMirrorUri(mirrorUri)) {
+          throw new ZeroGMirrorError(
+            '0G Storage returned an unexpected archive pointer. Your primary monument remains safely sealed.',
+            `Refusing to persist non-0G mirror URI "${mirrorUri}" in live mode`,
+          );
+        }
+      } catch (err) {
+        // Best-effort return to Base Sepolia so the Keeper is not left on the 0G network.
+        try {
+          await withZeroGStepTimeout(
+            params.switchToBase(),
+            10_000,
+            '7. switch to Base Sepolia (rollback)',
+          );
+        } catch {
+          // Ignore secondary switch errors; surface the original upload/switch failure.
+        }
+        throw err;
+      }
+    }
+
+    reportStage('switching-base');
+    logZeroGStep('7. switch to Base Sepolia', { chainId: networkConfig.chainId });
+    const maybeBaseProvider = await withZeroGStepTimeout(
+      params.switchToBase(),
+      networkStepMs,
+      '7. switch to Base Sepolia',
+    );
+    const verifiedBaseProvider = isEip1193Provider(maybeBaseProvider)
+      ? maybeBaseProvider
+      : undefined;
+
+    const rawBaseSigner = await withZeroGStepTimeout(
+      params.getSigner(verifiedBaseProvider),
+      networkStepMs,
+      '7. switch to Base Sepolia',
+      () => 'waiting for post-Base-switch Keeper provider',
+    );
+    const baseSigner: KeeperSigner =
+      verifiedBaseProvider !== undefined
+        ? { ...rawBaseSigner, provider: verifiedBaseProvider }
+        : rawBaseSigner;
+    reportStage('updating-registry');
+    logZeroGStep('8. set_mirror_uri', { relicId: params.relicId, mirrorUri });
+    const writeResult = await withZeroGStepTimeout(
+      chain.setMirrorUri(params.relicId, mirrorUri, baseSigner),
+      networkStepMs,
+      '8. set_mirror_uri',
+      () => `relicId=${params.relicId}`,
+    );
+    logZeroGStep('8. set_mirror_uri', {
+      status: 'confirmed',
+      registryTxHash: writeResult.txHash,
+    });
+
+    return {
+      mirrorUri,
+      ...(zeroGTxHash !== undefined ? { zeroGTxHash } : {}),
+      ...(writeResult.txHash !== undefined ? { registryTxHash: writeResult.txHash } : {}),
+      record: writeResult.record,
+    };
+  } catch (err) {
+    console.error('[Quiet Monument · 0G Mirror]', { stage: currentStage, error: err });
+    if (err instanceof Error) {
+      (err as Error & { mirrorStage?: ZeroGMirrorSyncStage }).mirrorStage = currentStage;
+    }
+    throw err;
+  }
+}
+
 export async function sealDraftToRegistry(input: {
   draft: KeeperDraft;
   coGuardianInput: string;
   origin: string;
+  existingDek?: string;
   adapters?: SealingAdapters;
   signer?: KeeperSigner;
   mirrorTimeoutMs?: number;
@@ -133,7 +429,7 @@ export async function sealDraftToRegistry(input: {
 }): Promise<SealDraftResult> {
   const networkConfig = getActiveNetworkConfig();
   const arweave = input.adapters?.arweave ?? getActiveArweaveStorage(networkConfig);
-  const zerog = input.adapters?.zerog ?? defaultZeroGMirror;
+  const zerog = input.adapters?.zerog ?? getActiveZeroGStorage(networkConfig);
   const chain = input.adapters?.chain ?? getActiveRegistryAdapter();
   const mirrorTimeoutMs = input.mirrorTimeoutMs ?? DEFAULT_MIRROR_TIMEOUT_MS;
 
@@ -160,6 +456,12 @@ export async function sealDraftToRegistry(input: {
     }
   }
 
+  let normalizedExistingDek: string | undefined;
+  if (input.existingDek !== undefined && input.existingDek.trim().length > 0) {
+    normalizedExistingDek = normalizeRecoveryKeyInput(input.existingDek);
+    decodeDek(normalizedExistingDek);
+  }
+
   input.onProgress?.('encrypting');
 
   const targetEdition = existingRecord !== null ? existingRecord.edition + 1 : 1;
@@ -168,6 +470,7 @@ export async function sealDraftToRegistry(input: {
   const sealed = await sealRelic({
     manifest: draftManifest,
     media,
+    ...(normalizedExistingDek !== undefined ? { dek: normalizedExistingDek } : {}),
   });
 
   // Primary Arweave upload (mandatory)
@@ -188,7 +491,7 @@ export async function sealDraftToRegistry(input: {
   let mirrorStatus: 'mirrored' | 'pending' | 'not-synced' = 'not-synced';
   let mirrorError: string | undefined;
 
-  if (arweave.isSandbox) {
+  if (arweave.isSandbox && zerog.isSandbox && networkConfig.zeroGMode === 'sandbox') {
     const mirrorResult = await attemptMirrorWithTimeout(zerog, sealed.encrypted, mirrorTimeoutMs);
     mirrorUri = mirrorResult.uri;
     mirrorStatus = mirrorResult.status;
@@ -240,6 +543,8 @@ export async function sealDraftToRegistry(input: {
     },
   });
 
+  rememberSessionFamilyPassKey(updatedDraft.id, sealed.dekBase58);
+
   const familyPassUrl = buildFamilyPassUrl(input.origin, record.relicId, sealed.dekBase58);
 
   return {
@@ -248,6 +553,7 @@ export async function sealDraftToRegistry(input: {
     encrypted: sealed.encrypted,
     contentHash: sealed.contentHash,
     dekBase58: sealed.dekBase58,
+    isNewKey: normalizedExistingDek === undefined,
     manifest: sealed.manifest,
     primaryUri,
     ...(primaryGatewayUrl !== undefined ? { primaryGatewayUrl } : {}),
@@ -273,7 +579,7 @@ export async function resolveAndOpenRelicById(input: {
 }): Promise<OpenedNetworkRelic> {
   const networkConfig = getActiveNetworkConfig();
   const arweave = input.adapters?.arweave ?? getActiveArweaveStorage(networkConfig);
-  const zerog = input.adapters?.zerog ?? defaultZeroGMirror;
+  const zerog = input.adapters?.zerog ?? getActiveZeroGStorage(networkConfig);
   const chain = input.adapters?.chain ?? getActiveRegistryAdapter();
 
   const numericId =
@@ -332,12 +638,15 @@ export async function resolveAndOpenRelicById(input: {
   );
 
   const archiveNumber = String(record.relicId).padStart(3, '0');
-  const dualArchivingLabel =
-    record.mirrorUri.trim().length > 0
-      ? 'Dual Permanent Archiving Verified'
-      : !arweave.isSandbox && networkConfig.arweaveMode === 'turbo-sandbox'
-        ? 'Arweave Sandbox Archive Verified'
-        : 'Primary Permanent Archive Verified';
+  const hasVerifiedMirror =
+    networkConfig.zeroGMode === 'sandbox'
+      ? record.mirrorUri.trim().length > 0
+      : isRealZeroGMirrorUri(record.mirrorUri);
+  const dualArchivingLabel = hasVerifiedMirror
+    ? 'Dual Permanent Archiving Verified'
+    : !arweave.isSandbox && networkConfig.arweaveMode === 'turbo-sandbox'
+      ? 'Arweave Sandbox Archive Verified'
+      : 'Primary Permanent Archive Verified';
 
   const primaryGatewayUrl =
     buildArweaveGatewayUrl(record.primaryUri, networkConfig.arweaveGatewayUrl) ?? undefined;
@@ -374,4 +683,49 @@ export async function resolveAndOpenRelicById(input: {
         : {}),
     },
   };
+}
+
+/**
+ * Fetches an on-chain relic from Arweave (or 0G backup mirror fallback), verifies its
+ * SHA-256 `contentHash`, decrypts it locally with the Keeper's Family Pass key, and
+ * restores a full editable `KeeperDraft` into IndexedDB bound to `relicId`/`edition`.
+ */
+export async function restoreEditableDraftFromNetwork(input: {
+  relicId: string | number;
+  recoveryKeyInput: string;
+  adapters?: SealingAdapters;
+  mirrorTxHash?: string;
+}): Promise<{ draft: KeeperDraft; opened: OpenedNetworkRelic }> {
+  const normalizedKey = normalizeRecoveryKeyInput(input.recoveryKeyInput);
+  if (normalizedKey.length === 0) {
+    throw new Error('Please paste your Family Pass key or full Family Pass link.');
+  }
+
+  const opened = await resolveAndOpenRelicById({
+    relicId: input.relicId,
+    dekBase58: normalizedKey,
+    ...(input.adapters !== undefined ? { adapters: input.adapters } : {}),
+  });
+
+  const networkConfig = getActiveNetworkConfig();
+  const isSyncedMirror =
+    networkConfig.zeroGMode === 'sandbox'
+      ? opened.record.mirrorUri.trim().length > 0
+      : isRealZeroGMirrorUri(opened.record.mirrorUri);
+
+  const draft = await restoreDraftFromOpenedRelic({
+    manifest: opened.manifest,
+    media: opened.media,
+    record: opened.record,
+    ...(opened.deed.primaryGatewayUrl !== undefined
+      ? { primaryGatewayUrl: opened.deed.primaryGatewayUrl }
+      : {}),
+    mirrorStatus: isSyncedMirror ? 'synced' : 'not-synced',
+    ...(input.mirrorTxHash !== undefined ? { mirrorTxHash: input.mirrorTxHash } : {}),
+  });
+
+  // Hold the key in volatile RAM only for seamless Edition N+1 reuse during this tab session.
+  rememberSessionFamilyPassKey(draft.id, normalizedKey);
+
+  return { draft, opened };
 }

@@ -104,6 +104,7 @@ const EVM_ADDRESS_REGEX = /^0x[a-fA-F0-9]{40}$/;
 export interface RawNetworkEnv {
   readonly MODE?: string;
   readonly VITE_REGISTRY_MODE?: string;
+  readonly VITE_NETWORK_MODE?: string;
   readonly VITE_BASE_SEPOLIA_RPC_URL?: string;
   readonly VITE_BASE_RPC_URL?: string;
   readonly VITE_BASE_EXPLORER_URL?: string;
@@ -238,7 +239,11 @@ export function resolveNetworkConfig(rawEnv: RawNetworkEnv = import.meta.env): N
   const privyAppId =
     privyCandidate !== undefined && privyCandidate.length > 0 ? privyCandidate : null;
 
-  const requestedRegistryMode = rawEnv.VITE_REGISTRY_MODE?.trim().toLowerCase();
+  const requestedRegistryMode = (
+    rawEnv.VITE_REGISTRY_MODE ?? rawEnv.VITE_NETWORK_MODE
+  )
+    ?.trim()
+    .toLowerCase();
   const requestedArweaveMode = rawEnv.VITE_ARWEAVE_MODE?.trim().toLowerCase();
   const requestedZeroGMode = rawEnv.VITE_0G_MODE?.trim().toLowerCase();
 

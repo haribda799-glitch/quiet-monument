@@ -14,7 +14,7 @@ import {
   formatShortAddress,
   getActiveNetworkConfig,
 } from '../config/network.js';
-import { AppLink, useLocationSearch } from '../router.js';
+import { AppLink, getAppBaseOriginUrl, useLocationSearch } from '../router.js';
 import {
   getActiveRegistryAdapter,
   validateOptionalSuccessorAddress,
@@ -575,8 +575,7 @@ export function SealingDesk() {
       }
 
       setSealingStep('encrypting');
-      const origin =
-        typeof window !== 'undefined' ? window.location.origin : 'https://quietmonument.app';
+      const origin = getAppBaseOriginUrl();
       const result = await sealDraftToRegistry({
         draft,
         coGuardianInput: successorInput,

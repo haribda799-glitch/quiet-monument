@@ -10,22 +10,111 @@ export type AppRoute =
 
 const NAVIGATION_EVENT = 'qm:navigate';
 
+/**
+ * Normalizes a Vite `BASE_URL` or deployment subpath into either `'/'` or `'/subpath/'`.
+ */
+export function normalizeBasePath(rawBase?: string): string {
+  const trimmed = rawBase?.trim();
+  if (trimmed === undefined || trimmed.length === 0 || trimmed === '/' || trimmed === './') {
+    return '/';
+  }
+  const stripped = trimmed.replace(/^\/+|\/+$/g, '');
+  return stripped.length > 0 ? `/${stripped}/` : '/';
+}
+
+export function getAppBasePath(): string {
+  return normalizeBasePath(import.meta.env.BASE_URL);
+}
+
 function normalizePathname(rawPath: string): string {
-  if (rawPath.length === 0) {
+  if (rawPath.length === 0 || rawPath === '/') {
     return '/';
   }
-  if (rawPath === '/') {
+  const prefixed = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
+  return prefixed.replace(/\/+$/, '') || '/';
+}
+
+/**
+ * Strips the configured deployment `basePath` (e.g. `'/quiet-monument/'`) from a browser
+ * pathname so routes match identically at root `'/'` and under static subpaths.
+ */
+export function stripBasePath(pathname: string, basePath: string = getAppBasePath()): string {
+  const normalizedBase = normalizeBasePath(basePath);
+  const normalizedPath = normalizePathname(pathname);
+  if (normalizedBase === '/') {
+    return normalizedPath;
+  }
+
+  const baseWithoutTrailingSlash = normalizedBase.slice(0, -1);
+  if (normalizedPath === baseWithoutTrailingSlash) {
     return '/';
   }
-  return rawPath.replace(/\/+$/, '') || '/';
+  if (normalizedPath.startsWith(normalizedBase)) {
+    return normalizePathname(normalizedPath.slice(baseWithoutTrailingSlash.length));
+  }
+  return normalizedPath;
+}
+
+/**
+ * Resolves an internal app route (e.g. `'/'`, `'/example'`, `'/r/1#k=...'`, `'/workspace?draft=1'`)
+ * against the active deployment `basePath` while strictly preserving `?query` and `#k=...` fragments.
+ */
+export function resolveAppHref(to: string, basePath: string = getAppBasePath()): string {
+  const normalizedBase = normalizeBasePath(basePath);
+
+  const queryIdx = to.indexOf('?');
+  const hashIdx = to.indexOf('#');
+  let splitIdx = -1;
+  if (queryIdx !== -1 && hashIdx !== -1) {
+    splitIdx = Math.min(queryIdx, hashIdx);
+  } else if (queryIdx !== -1) {
+    splitIdx = queryIdx;
+  } else if (hashIdx !== -1) {
+    splitIdx = hashIdx;
+  }
+
+  const rawRoutePath = splitIdx === -1 ? to : to.slice(0, splitIdx);
+  const suffix = splitIdx === -1 ? '' : to.slice(splitIdx);
+  const routePath = rawRoutePath.length === 0 ? '/' : rawRoutePath.startsWith('/') ? rawRoutePath : `/${rawRoutePath}`;
+
+  if (normalizedBase === '/') {
+    return `${routePath}${suffix}`;
+  }
+
+  const baseWithoutTrailingSlash = normalizedBase.slice(0, -1);
+  if (routePath === baseWithoutTrailingSlash || routePath.startsWith(normalizedBase)) {
+    return `${routePath}${suffix}`;
+  }
+  if (routePath === '/') {
+    return `${normalizedBase}${suffix}`;
+  }
+  return `${baseWithoutTrailingSlash}${routePath}${suffix}`;
+}
+
+/**
+ * Builds the canonical base URL (origin + optional subpath, no trailing slash) for
+ * constructing shareable Family Pass URLs and QR codes (`<origin><subpath>/r/<id>#k=<DEK>`).
+ */
+export function getAppBaseOriginUrl(
+  origin?: string,
+  basePath: string = getAppBasePath(),
+): string {
+  const rawOrigin =
+    origin ?? (typeof window !== 'undefined' ? window.location.origin : 'https://quietmonument.app');
+  const cleanOrigin = rawOrigin.replace(/\/+$/, '');
+  const normalizedBase = normalizeBasePath(basePath);
+  if (normalizedBase === '/') {
+    return cleanOrigin;
+  }
+  return `${cleanOrigin}${normalizedBase.slice(0, -1)}`;
 }
 
 /**
  * Matches browser pathname without touching `window.location.hash`
  * so `#k=<BASE58_DEK>` remains exclusively reserved for the Family Pass key.
  */
-export function matchAppRoute(pathname: string): AppRoute {
-  const normalized = normalizePathname(pathname);
+export function matchAppRoute(pathname: string, basePath: string = getAppBasePath()): AppRoute {
+  const normalized = stripBasePath(pathname, basePath);
   if (normalized === '/') {
     return { kind: 'entry' };
   }
@@ -55,11 +144,12 @@ export function navigateTo(to: string): void {
   if (typeof window === 'undefined') {
     return;
   }
+  const resolved = resolveAppHref(to);
   const current = window.location.pathname + window.location.search + window.location.hash;
-  if (current === to) {
+  if (current === resolved) {
     return;
   }
-  window.history.pushState(null, '', to);
+  window.history.pushState(null, '', resolved);
   window.dispatchEvent(new Event(NAVIGATION_EVENT));
 }
 
@@ -107,6 +197,7 @@ export interface AppLinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElemen
 }
 
 export function AppLink({ to, onClick, ...rest }: AppLinkProps) {
+  const resolvedHref = resolveAppHref(to);
   const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(event);
     if (
@@ -123,5 +214,5 @@ export function AppLink({ to, onClick, ...rest }: AppLinkProps) {
     navigateTo(to);
   };
 
-  return <a href={to} onClick={handleClick} {...rest} />;
+  return <a href={resolvedHref} onClick={handleClick} {...rest} />;
 }

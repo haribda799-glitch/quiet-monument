@@ -1,7 +1,9 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
+  readonly VITE_BASE_PATH?: string;
   readonly VITE_REGISTRY_MODE?: string;
+  readonly VITE_NETWORK_MODE?: string;
   readonly VITE_BASE_SEPOLIA_RPC_URL?: string;
   readonly VITE_BASE_RPC_URL?: string;
   readonly VITE_BASE_EXPLORER_URL?: string;

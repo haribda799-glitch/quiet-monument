@@ -1,8 +1,18 @@
-import { generateDek, validateManifest, type RelicCore } from '@quiet-monument/crypto-core';
+import {
+  buildFamilyPassUrl,
+  generateDek,
+  validateManifest,
+  type RelicCore,
+} from '@quiet-monument/crypto-core';
 import { describe, expect, it } from 'vitest';
 import { computeBotanicalBloomState } from '../src/components/RemembranceRitual.js';
 import { EXAMPLE_RELIC_MANIFEST } from '../src/data/exampleRelic.js';
-import { matchAppRoute } from '../src/router.js';
+import {
+  getAppBaseOriginUrl,
+  matchAppRoute,
+  normalizeBasePath,
+  resolveAppHref,
+} from '../src/router.js';
 import { generateRemembranceIcs, hasRemembranceDates } from '../src/services/calendarIcs.js';
 import { getVisibleDrawerTabs } from '../src/services/drawerTabs.js';
 import { extractFamilyPassKey } from '../src/services/fragmentKey.js';
@@ -163,6 +173,64 @@ describe('@quiet-monument/web Guest Experience', () => {
       kind: 'not-found',
       pathname: '/unknown/nested',
     });
+  });
+
+  it('supports subpath hosting (e.g. /quiet-monument/) for route parsing, href resolution, and Family Pass URLs while preserving #k=', () => {
+    const { base58 } = generateDek();
+
+    // Base path normalization
+    expect(normalizeBasePath(undefined)).toBe('/');
+    expect(normalizeBasePath('/')).toBe('/');
+    expect(normalizeBasePath('./')).toBe('/');
+    expect(normalizeBasePath('quiet-monument')).toBe('/quiet-monument/');
+    expect(normalizeBasePath('/quiet-monument')).toBe('/quiet-monument/');
+    expect(normalizeBasePath('/quiet-monument//')).toBe('/quiet-monument/');
+
+    // Route parsing under /quiet-monument/
+    const sub = '/quiet-monument/';
+    expect(matchAppRoute('/quiet-monument', sub)).toEqual({ kind: 'entry' });
+    expect(matchAppRoute('/quiet-monument/', sub)).toEqual({ kind: 'entry' });
+    expect(matchAppRoute('/quiet-monument/example', sub)).toEqual({ kind: 'example' });
+    expect(matchAppRoute('/quiet-monument/example/', sub)).toEqual({ kind: 'example' });
+    expect(matchAppRoute('/quiet-monument/workspace', sub)).toEqual({ kind: 'workspace' });
+    expect(matchAppRoute('/quiet-monument/seal', sub)).toEqual({ kind: 'seal' });
+    expect(matchAppRoute('/quiet-monument/r/1', sub)).toEqual({ kind: 'relic', relicId: '1' });
+    // Sibling prefix must NOT be mistaken for the subpath
+    expect(matchAppRoute('/quiet-monument-other', sub)).toEqual({
+      kind: 'not-found',
+      pathname: '/quiet-monument-other',
+    });
+
+    // Href resolution preserves ?query and #k= at both root '/' and subpath '/quiet-monument/'
+    expect(resolveAppHref('/', '/')).toBe('/');
+    expect(resolveAppHref('/example', '/')).toBe('/example');
+    expect(resolveAppHref(`/r/1#k=${base58}`, '/')).toBe(`/r/1#k=${base58}`);
+
+    expect(resolveAppHref('/', sub)).toBe('/quiet-monument/');
+    expect(resolveAppHref('/example', sub)).toBe('/quiet-monument/example');
+    expect(resolveAppHref('/workspace?draft=abc', sub)).toBe(
+      '/quiet-monument/workspace?draft=abc',
+    );
+    expect(resolveAppHref(`/r/1#k=${base58}`, sub)).toBe(`/quiet-monument/r/1#k=${base58}`);
+    // Avoids double-prefixing if already prefixed
+    expect(resolveAppHref('/quiet-monument/seal?draft=abc', sub)).toBe(
+      '/quiet-monument/seal?draft=abc',
+    );
+
+    // Family Pass URL generation at root '/' vs subpath '/quiet-monument/'
+    const rootBase = getAppBaseOriginUrl('https://quietmonument.app', '/');
+    const rootPassUrl = buildFamilyPassUrl(rootBase, 1, base58);
+    expect(rootPassUrl).toBe(`https://quietmonument.app/r/1#k=${base58}`);
+    const parsedRoot = new URL(rootPassUrl);
+    expect(matchAppRoute(parsedRoot.pathname, '/')).toEqual({ kind: 'relic', relicId: '1' });
+    expect(extractFamilyPassKey({ hash: parsedRoot.hash })).toBe(base58);
+
+    const subpathBase = getAppBaseOriginUrl('https://anton.github.io', sub);
+    const subpathPassUrl = buildFamilyPassUrl(subpathBase, 1, base58);
+    expect(subpathPassUrl).toBe(`https://anton.github.io/quiet-monument/r/1#k=${base58}`);
+    const parsedSub = new URL(subpathPassUrl);
+    expect(matchAppRoute(parsedSub.pathname, sub)).toEqual({ kind: 'relic', relicId: '1' });
+    expect(extractFamilyPassKey({ hash: parsedSub.hash })).toBe(base58);
   });
 
   it('unfurls side-profile bud petals from basal cup and raises sunlit watercolor fill', () => {

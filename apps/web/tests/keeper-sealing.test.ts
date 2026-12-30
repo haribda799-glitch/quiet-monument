@@ -147,7 +147,7 @@ describe('@quiet-monument/web Keeper Workspace & Sealing Desk', () => {
 
   it('completes full Local Sandbox sealing pipeline, Edition 2 update, and /r/:relicId#k= decryption', async () => {
     const { draft, portraitBytes, voiceBytes, photoBytes } = await buildCyrillicDraft();
-    const successor = '0x1234567890abcdef1234567890abcdef12345678';
+    const successor = '0x1234567890AbcdEF1234567890aBcdef12345678';
 
     const sealed = await sealDraftToRegistry({
       draft,
@@ -298,21 +298,31 @@ describe('@quiet-monument/web Keeper Workspace & Sealing Desk', () => {
     expect(header).toBe('%PDF-');
   });
 
-  it('validates Trusted Successor EVM addresses and rejects PII (emails/names)', () => {
+  it('validates Trusted Successor EVM addresses with strict EIP-55 checksum and rejects PII, self, and registry address', () => {
     expect(validateOptionalSuccessorAddress('')).toBe(ZERO_ADDRESS);
     expect(validateOptionalSuccessorAddress('   ')).toBe(ZERO_ADDRESS);
 
-    const validAddr = '0xAbCdEf1234567890aBcDeF1234567890AbCdEf12';
-    expect(validateOptionalSuccessorAddress(validAddr)).toBe(validAddr);
+    const checksummedAddr = '0xabCDEF1234567890ABcDEF1234567890aBCDeF12';
+    expect(validateOptionalSuccessorAddress(checksummedAddr)).toBe(checksummedAddr);
+    // Lowercase is accepted and normalized to EIP-55 checksum
+    expect(validateOptionalSuccessorAddress(checksummedAddr.toLowerCase())).toBe(checksummedAddr);
+    // Invalid mixed-case checksum MUST be rejected
+    expect(() =>
+      validateOptionalSuccessorAddress('0xAbCdEf1234567890aBcDeF1234567890AbCdEf12'),
+    ).toThrow(/checksum/i);
 
     expect(() => validateOptionalSuccessorAddress('elena@example.org')).toThrow(
-      /0x EVM address/,
+      /valid 0x address/i,
     );
-    expect(() => validateOptionalSuccessorAddress('Elena Sokolova')).toThrow(/0x EVM address/);
-    expect(() => validateOptionalSuccessorAddress('0x1234')).toThrow(/0x EVM address/);
+    expect(() => validateOptionalSuccessorAddress('Elena Sokolova')).toThrow(/valid 0x address/i);
+    expect(() => validateOptionalSuccessorAddress('0x1234')).toThrow(/valid 0x address/i);
     expect(() => validateOptionalSuccessorAddress(LOCAL_SANDBOX_KEEPER_ADDRESS)).toThrow(
       /same as your Keeper address/,
     );
+    const registryAddr = '0x40F12D8EBE4Fd32F665Db316170E0D0e8C013B11' as const;
+    expect(() =>
+      validateOptionalSuccessorAddress(registryAddr, LOCAL_SANDBOX_KEEPER_ADDRESS, registryAddr),
+    ).toThrow(/registry contract address/i);
   });
 
   it('normalizes a dot-and-newline PDF passport key to unlock a sealed sandbox monument', async () => {
@@ -340,7 +350,7 @@ describe('@quiet-monument/web Keeper Workspace & Sealing Desk', () => {
 
   it('restores a decrypted on-chain relic into a full local editable draft bound to relicId/edition/sealedMeta', async () => {
     const { draft, portraitBytes, voiceBytes, photoBytes } = await buildCyrillicDraft();
-    const successor = '0x1234567890abcdef1234567890abcdef12345678';
+    const successor = '0x1234567890AbcdEF1234567890aBcdef12345678';
     const sealed = await sealDraftToRegistry({
       draft,
       coGuardianInput: successor,

@@ -9,16 +9,15 @@ import {
 } from '@privy-io/react-auth';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getAddress, type Chain } from 'viem';
-import { baseSepolia } from 'viem/chains';
 import {
   BASE_SEPOLIA_CHAIN_ID,
   getActiveNetworkConfig,
+  getActiveRegistryChain,
   getActiveZeroGChain,
 } from '../config/network.js';
 import { LOCAL_SANDBOX_KEEPER_ADDRESS } from '../services/chain.js';
 import {
   KeeperSessionContext,
-  makeBaseSepoliaTarget,
   parseWalletChainId,
   switchPrivyWalletToChain,
   viemChainToTarget,
@@ -117,10 +116,13 @@ export function resolveActiveKeeperWallet<
   return wallets[0] ?? null;
 }
 
-function buildPrivyConfig(activeZeroGChain: Chain): PrivyClientConfig {
+function buildPrivyConfig(
+  activeRegistryChain: Chain,
+  activeZeroGChain: Chain,
+): PrivyClientConfig {
   return {
-    defaultChain: baseSepolia,
-    supportedChains: [baseSepolia, activeZeroGChain],
+    defaultChain: activeRegistryChain,
+    supportedChains: [activeRegistryChain, activeZeroGChain],
     loginMethods: ['email', 'google', 'apple', 'wallet'],
     embeddedWallets: {
       ethereum: {
@@ -148,11 +150,13 @@ function toWalletOption(wallet: ConnectedWallet): KeeperWalletOption {
 }
 
 function PrivySessionBridge({
+  registryChain,
   rpcUrl,
   zeroGChain,
   zeroGRpcUrl,
   children,
 }: {
+  registryChain: Chain;
   rpcUrl: string;
   zeroGChain: Chain;
   zeroGRpcUrl: string;
@@ -263,7 +267,7 @@ function PrivySessionBridge({
     connectWallet();
   }, [connectWallet]);
 
-  const switchToBaseSepolia = useCallback(async (): Promise<Eip1193Provider> => {
+  const switchToRegistryChain = useCallback(async (): Promise<Eip1193Provider> => {
     const wallet = activePrivyWalletRef.current;
     if (wallet === null) {
       throw new Error('Please sign in as Keeper before switching networks.');
@@ -277,9 +281,11 @@ function PrivySessionBridge({
         getEthereumProvider: async () =>
           (await (activePrivyWalletRef.current ?? wallet).getEthereumProvider()) as unknown as Eip1193Provider,
       },
-      makeBaseSepoliaTarget(rpcUrl),
+      viemChainToTarget(registryChain, rpcUrl),
     );
-  }, [rpcUrl]);
+  }, [registryChain, rpcUrl]);
+
+  const switchToBaseSepolia = switchToRegistryChain;
 
   const switchToZeroGChain = useCallback(async (): Promise<Eip1193Provider> => {
     const wallet = activePrivyWalletRef.current;
@@ -324,11 +330,14 @@ function PrivySessionBridge({
       activeWalletType: authenticated ? (activeOption?.walletType ?? null) : null,
       wallets: authenticated ? walletOptions : [],
       chainId: authenticated ? (activeOption?.chainId ?? null) : null,
+      targetChainId: registryChain.id,
+      targetChainName: registryChain.name,
       isOnTargetChain:
-        authenticated && activeOption !== null && activeOption.chainId === BASE_SEPOLIA_CHAIN_ID,
+        authenticated && activeOption !== null && activeOption.chainId === registryChain.id,
       signIn,
       connectExternalWallet,
       selectWallet,
+      switchToRegistryChain,
       switchToBaseSepolia,
       switchToZeroGChain,
       getEip1193Provider,
@@ -342,9 +351,12 @@ function PrivySessionBridge({
       activePrivyWallet,
       activeOption,
       walletOptions,
+      registryChain.id,
+      registryChain.name,
       signIn,
       connectExternalWallet,
       selectWallet,
+      switchToRegistryChain,
       switchToBaseSepolia,
       switchToZeroGChain,
       getEip1193Provider,
@@ -363,8 +375,15 @@ function PrivySessionBridge({
  */
 export function KeeperAuthProvider({ children }: { children: ReactNode }) {
   const networkConfig = useMemo(() => getActiveNetworkConfig(), []);
+  const activeRegistryChain = useMemo(
+    () => getActiveRegistryChain(networkConfig),
+    [networkConfig],
+  );
   const activeZeroGChain = useMemo(() => getActiveZeroGChain(networkConfig), [networkConfig]);
-  const privyConfig = useMemo(() => buildPrivyConfig(activeZeroGChain), [activeZeroGChain]);
+  const privyConfig = useMemo(
+    () => buildPrivyConfig(activeRegistryChain, activeZeroGChain),
+    [activeRegistryChain, activeZeroGChain],
+  );
 
   const sandboxSession = useMemo<KeeperSession>(
     () => ({
@@ -375,6 +394,8 @@ export function KeeperAuthProvider({ children }: { children: ReactNode }) {
       activeWalletType: 'embedded',
       wallets: [],
       chainId: BASE_SEPOLIA_CHAIN_ID,
+      targetChainId: BASE_SEPOLIA_CHAIN_ID,
+      targetChainName: 'Base Sepolia',
       isOnTargetChain: true,
       signIn: () => {
         // Local Sandbox mode has no external sign-in modal.
@@ -384,6 +405,9 @@ export function KeeperAuthProvider({ children }: { children: ReactNode }) {
       },
       selectWallet: () => {
         // Local Sandbox mode has a single local keeper account.
+      },
+      switchToRegistryChain: async () => {
+        // Already on virtual sandbox network.
       },
       switchToBaseSepolia: async () => {
         // Already on virtual sandbox network.
@@ -410,6 +434,8 @@ export function KeeperAuthProvider({ children }: { children: ReactNode }) {
       activeWalletType: null,
       wallets: [],
       chainId: null,
+      targetChainId: activeRegistryChain.id,
+      targetChainName: activeRegistryChain.name,
       isOnTargetChain: false,
       signIn: () => {
         // VITE_PRIVY_APP_ID is not configured.
@@ -419,6 +445,9 @@ export function KeeperAuthProvider({ children }: { children: ReactNode }) {
       },
       selectWallet: () => {
         // VITE_PRIVY_APP_ID is not configured.
+      },
+      switchToRegistryChain: async () => {
+        throw new Error('Set VITE_PRIVY_APP_ID in apps/web/.env to sign in as Keeper.');
       },
       switchToBaseSepolia: async () => {
         throw new Error('Set VITE_PRIVY_APP_ID in apps/web/.env to sign in as Keeper.');
@@ -433,7 +462,7 @@ export function KeeperAuthProvider({ children }: { children: ReactNode }) {
         // No active session.
       },
     }),
-    [],
+    [activeRegistryChain.id, activeRegistryChain.name],
   );
 
   if (networkConfig.mode === 'sandbox') {
@@ -455,6 +484,7 @@ export function KeeperAuthProvider({ children }: { children: ReactNode }) {
   return (
     <PrivyProvider appId={networkConfig.privyAppId} config={privyConfig}>
       <PrivySessionBridge
+        registryChain={activeRegistryChain}
         rpcUrl={networkConfig.rpcUrl}
         zeroGChain={activeZeroGChain}
         zeroGRpcUrl={networkConfig.zeroGRpcUrl}

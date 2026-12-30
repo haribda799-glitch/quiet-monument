@@ -1,9 +1,16 @@
 import { createContext, useContext } from 'react';
-import { getAddress, type Chain } from 'viem';
+import {
+  BaseError,
+  ContractFunctionRevertedError,
+  getAddress,
+  type Chain,
+} from 'viem';
 import {
   BASE_SEPOLIA_CHAIN_ID,
   BASE_SEPOLIA_EXPLORER_URL,
   DEFAULT_BASE_SEPOLIA_RPC_URL,
+  getActiveNetworkConfig,
+  getActiveRegistryChain,
 } from '../config/network.js';
 
 export interface EvmChainTarget {
@@ -109,6 +116,23 @@ export interface KeeperWalletOption {
   chainId: number | null;
 }
 
+export class KeeperRegistryError extends Error {
+  readonly revertReason: string | null;
+  readonly technicalDetail: string;
+
+  constructor(params: {
+    message: string;
+    revertReason?: string | null;
+    technicalDetail?: string;
+    cause?: unknown;
+  }) {
+    super(params.message, params.cause !== undefined ? { cause: params.cause } : undefined);
+    this.name = 'KeeperRegistryError';
+    this.revertReason = params.revertReason ?? null;
+    this.technicalDetail = params.technicalDetail ?? params.message;
+  }
+}
+
 export interface KeeperSession {
   ready: boolean;
   authenticated: boolean;
@@ -117,10 +141,13 @@ export interface KeeperSession {
   activeWalletType: KeeperWalletKind | null;
   wallets: KeeperWalletOption[];
   chainId: number | null;
+  targetChainId: number;
+  targetChainName: string;
   isOnTargetChain: boolean;
   signIn: () => void;
   connectExternalWallet: () => void;
   selectWallet: (address: `0x${string}`) => void;
+  switchToRegistryChain: () => Promise<Eip1193Provider | void>;
   switchToBaseSepolia: () => Promise<Eip1193Provider | void>;
   switchToZeroGChain: () => Promise<Eip1193Provider | void>;
   getEip1193Provider: () => Promise<Eip1193Provider>;
@@ -135,6 +162,8 @@ const DEFAULT_FALLBACK_SESSION: KeeperSession = {
   activeWalletType: null,
   wallets: [],
   chainId: null,
+  targetChainId: BASE_SEPOLIA_CHAIN_ID,
+  targetChainName: 'Base Sepolia',
   isOnTargetChain: false,
   signIn: () => {
     // No-op when KeeperAuthProvider is not mounted.
@@ -144,6 +173,9 @@ const DEFAULT_FALLBACK_SESSION: KeeperSession = {
   },
   selectWallet: () => {
     // No-op when KeeperAuthProvider is not mounted.
+  },
+  switchToRegistryChain: async () => {
+    throw new Error('Keeper sign-in is not configured yet.');
   },
   switchToBaseSepolia: async () => {
     throw new Error('Keeper sign-in is not configured yet.');
@@ -318,17 +350,232 @@ export function isUnrecognizedChainError(err: unknown): boolean {
   );
 }
 
-export function formatKeeperProviderError(err: unknown): string {
+/**
+ * Extracts a Vyper revert reason string from viem `ContractFunctionRevertedError`
+ * (via `err.walk()`) or nested multiline RPC error messages.
+ */
+export function extractVyperRevertReason(err: unknown): string | null {
+  if (err instanceof KeeperRegistryError && err.revertReason !== null) {
+    return err.revertReason;
+  }
+
+  if (err instanceof BaseError) {
+    const revertErr = err.walk((node) => node instanceof ContractFunctionRevertedError);
+    if (revertErr instanceof ContractFunctionRevertedError) {
+      if (typeof revertErr.reason === 'string' && revertErr.reason.trim().length > 0) {
+        return revertErr.reason.trim();
+      }
+      const firstArg = revertErr.data?.args?.[0];
+      if (typeof firstArg === 'string' && firstArg.trim().length > 0) {
+        return firstArg.trim();
+      }
+    }
+  }
+
+  // Fallback for duck-typed viem/RPC objects or mocked errors with `.walk()`
+  if (typeof err === 'object' && err !== null && 'walk' in err) {
+    const walkFn = (err as { walk?: unknown }).walk;
+    if (typeof walkFn === 'function') {
+      try {
+        const walked = (walkFn as (fn?: (e: unknown) => boolean) => unknown)(
+          (node) =>
+            node instanceof ContractFunctionRevertedError ||
+            (typeof node === 'object' &&
+              node !== null &&
+              'name' in node &&
+              (node as { name?: unknown }).name === 'ContractFunctionRevertedError'),
+        );
+        if (typeof walked === 'object' && walked !== null) {
+          const reason = (walked as { reason?: unknown }).reason;
+          if (typeof reason === 'string' && reason.trim().length > 0) {
+            return reason.trim();
+          }
+          const args = (walked as { data?: { args?: readonly unknown[] } }).data?.args;
+          if (typeof args?.[0] === 'string' && args[0].trim().length > 0) {
+            return args[0].trim();
+          }
+        }
+      } catch {
+        // Fall through to text parsing.
+      }
+    }
+  }
+
+  const combined = collectErrorText(err);
+  if (combined.length === 0) {
+    return null;
+  }
+
+  const patterns: readonly RegExp[] = [
+    /reverted with the following reason:\s*\n?\s*([^\n|]+)/i,
+    /execution reverted:\s*([^\n|]+)/i,
+    /reverted with reason string ['"]([^'"]+)['"]/i,
+    /Error:\s*([a-z][a-z0-9_]*:\s*[^\n|]+)/i,
+  ];
+  for (const pattern of patterns) {
+    const match = pattern.exec(combined);
+    const candidate = match?.[1]?.trim();
+    if (candidate !== undefined && candidate.length > 0 && candidate.length <= 140) {
+      return candidate.replace(/^['"]|['"]$/g, '').trim();
+    }
+  }
+
+  // Direct Vyper reason prefix (e.g. from LocalSandboxRegistryAdapter throws)
+  const rawMessage = getErrorMessageText(err).trim();
+  if (
+    /^(fee|shelf|guardian|relic|mirror|keepership|offer|inheritance|claim|keeper):\s+[a-z0-9 _-]+$/i.test(
+      rawMessage,
+    )
+  ) {
+    return rawMessage;
+  }
+
+  return null;
+}
+
+export function mapVyperRevertReasonToCalmMessage(
+  reason: string,
+  chainName?: string,
+): string {
+  const normalized = reason.trim().toLowerCase();
+  const networkSuffix = chainName ? ` on ${chainName}` : '';
+
+  if (normalized.includes('fee: incorrect value')) {
+    return 'The registration fee amount has changed. Please refresh this page and confirm again.';
+  }
+  if (normalized.includes('fee: exceeds max mint fee')) {
+    return 'The requested registration fee exceeds the registry safety limit.';
+  }
+  if (normalized.includes('shelf: keeper relic limit reached')) {
+    return 'This Keeper account has reached the maximum of 256 monuments on its Family Shelf.';
+  }
+  if (
+    normalized.includes('shelf: guardian relic limit reached') ||
+    normalized.includes('guardian: shelf limit reached')
+  ) {
+    return 'The chosen successor account has reached its limit of 256 entrusted monuments.';
+  }
+  if (normalized.includes('relic: does not exist')) {
+    return 'This monument record could not be found in the registry.';
+  }
+  if (
+    normalized.includes('relic: caller is not keeper') ||
+    normalized.includes('keeper: only keeper')
+  ) {
+    return 'Only the current Keeper account can make this change.';
+  }
+  if (normalized.includes('relic: empty primary_uri')) {
+    return 'The encrypted archive pointer is missing. Please retry sealing.';
+  }
+  if (normalized.includes('relic: empty content_hash')) {
+    return 'The archive integrity checksum is missing. Please retry sealing.';
+  }
+  if (normalized.includes('relic: keeper cannot be co_guardian')) {
+    return 'Your own Keeper address cannot be designated as the successor.';
+  }
+  if (normalized.includes('relic: not active')) {
+    return 'This monument is permanently sealed or revoked and can no longer be edited.';
+  }
+  if (normalized.includes('relic: already revoked') || normalized.includes('relic: revoked')) {
+    return 'This registry record has already been revoked.';
+  }
+  if (normalized.includes('relic: zero new_keeper')) {
+    return 'Please enter a valid recipient address for keepership.';
+  }
+  if (normalized.includes('relic: cannot transfer to registry')) {
+    return 'Keepership cannot be transferred to the registry contract itself.';
+  }
+  if (normalized.includes('relic: already keeper')) {
+    return 'That address is already the current Keeper of this monument.';
+  }
+  if (normalized.includes('mirror: cannot clear on sealed relic')) {
+    return 'An existing backup mirror cannot be cleared after a monument is permanently sealed.';
+  }
+  if (normalized.includes('guardian: no co_guardian')) {
+    return 'No successor is currently designated for this monument.';
+  }
+  if (normalized.includes('guardian: caller is not co_guardian')) {
+    return 'Only the designated successor can perform this action.';
+  }
+  if (
+    normalized.includes('keepership: no active offer') ||
+    normalized.includes('offer: no active offer') ||
+    normalized.includes('offer: none')
+  ) {
+    return 'There is no active keepership transfer offer for this monument.';
+  }
+  if (
+    normalized.includes('keepership: caller is not pending keeper') ||
+    normalized.includes('offer: not pending')
+  ) {
+    return 'Switch to the recipient account named in this offer to accept keepership.';
+  }
+  if (normalized.includes('offer:')) {
+    return 'Could not update the keepership transfer offer right now. Please refresh and try again.';
+  }
+  if (normalized.includes('inheritance: no co_guardian')) {
+    return 'No successor is currently designated for this monument.';
+  }
+  if (normalized.includes('inheritance: caller is not co_guardian')) {
+    return 'Only the designated successor can initiate a handover claim.';
+  }
+  if (
+    normalized.includes('inheritance: claim already active') ||
+    normalized.includes('claim: already active')
+  ) {
+    return 'An inheritance handover claim is already active for this monument.';
+  }
+  if (
+    normalized.includes('inheritance: no active claim') ||
+    normalized.includes('claim: no active claim') ||
+    normalized.includes('claim: none')
+  ) {
+    return 'There is no active inheritance handover claim for this monument.';
+  }
+  if (
+    normalized.includes('inheritance: caller is not claimant') ||
+    normalized.includes('claim: not claimant')
+  ) {
+    return 'Only the successor who initiated this claim can finalize the handover.';
+  }
+  if (
+    normalized.includes('inheritance: timelock not elapsed') ||
+    normalized.includes('claim: timelock')
+  ) {
+    return 'The 30-day waiting period has not finished yet. Please try again after the unlock date.';
+  }
+  if (normalized.includes('claim:')) {
+    return 'Could not process the inheritance handover claim right now. Please refresh and try again.';
+  }
+
+  return `The registry${networkSuffix} declined this action. Please review the monument state and try again.`;
+}
+
+export function extractKeeperTechnicalDetail(err: unknown): string {
+  if (err instanceof KeeperRegistryError) {
+    return err.technicalDetail;
+  }
+  const reason = extractVyperRevertReason(err);
+  const raw = collectErrorText(err) || getErrorMessageText(err) || String(err);
+  if (reason !== null && !raw.includes(reason)) {
+    return `${reason} | ${raw}`;
+  }
+  return raw;
+}
+
+export function formatKeeperProviderError(err: unknown, chainName?: string): string {
   if (
     err instanceof Error &&
     (err.name === 'InsufficientStorageCreditsError' ||
       err.name === 'InsufficientZeroGBalanceError' ||
       err.name === 'KeeperChainSwitchError' ||
-      err.name === 'ZeroGMirrorError')
+      err.name === 'ZeroGMirrorError' ||
+      err.name === 'KeeperRegistryError')
   ) {
     return err.message;
   }
 
+  const activeChainName = chainName ?? getActiveNetworkConfig().chainName;
   const code = extractProviderErrorCode(err);
   const rawMessage = getErrorMessageText(err);
   const combined = collectErrorText(err);
@@ -341,7 +588,16 @@ export function formatKeeperProviderError(err: unknown): string {
   }
 
   if (/insufficient funds|exceeds the balance|insufficient balance/i.test(combined)) {
-    return 'Your Keeper account on Base Sepolia needs a small amount of test ETH to cover the network registration fee.';
+    const isTestnet = activeChainName.toLowerCase().includes('sepolia');
+    return isTestnet
+      ? `Your Keeper account on ${activeChainName} needs a small amount of test ETH to cover the network registration fee.`
+      : `Your Keeper account on ${activeChainName} needs a small amount of ETH to cover the network registration fee.`;
+  }
+
+  // Always inspect Vyper revert reasons BEFORE truncating multi-line viem messages.
+  const revertReason = extractVyperRevertReason(err);
+  if (revertReason !== null) {
+    return mapVyperRevertReasonToCalmMessage(revertReason, activeChainName);
   }
 
   if (rawMessage.trim().length === 0) {
@@ -357,7 +613,7 @@ export function formatKeeperProviderError(err: unknown): string {
     /\b(nft|mint|gas|wallet|blockchain|hash|token|seed phrase|network_error|call_exception)\b/i.test(
       firstLine,
     ) ||
-    /network changed/i.test(firstLine)
+    /network changed|execution reverted|contract function/i.test(firstLine)
   ) {
     return 'Could not complete confirmation with your Keeper account. Please check your connection and try again.';
   }
@@ -388,6 +644,14 @@ export async function addEvmChain(
       },
     ],
   });
+}
+
+export function makeRegistryChainTarget(
+  chain?: Chain,
+  rpcUrlOverride?: string,
+): EvmChainTarget {
+  const activeChain = chain ?? getActiveRegistryChain();
+  return viemChainToTarget(activeChain, rpcUrlOverride);
 }
 
 export function makeBaseSepoliaTarget(

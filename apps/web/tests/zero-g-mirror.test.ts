@@ -1,6 +1,7 @@
 import {
   Blob as SdkBlob,
   Indexer as SdkIndexer,
+  MemData as SdkMemData,
   Uploader as SdkUploader,
   selectNodes as sdkSelectNodes,
   type StorageNode as SdkStorageNode,
@@ -127,8 +128,23 @@ function makeMockChain(setMirrorUriSpy?: ReturnType<typeof vi.fn>): RelicRegistr
     async getRelic() {
       return record;
     },
+    async getRelics(ids) {
+      return ids.map((id) => (id === record.relicId ? record : null));
+    },
     async getKeeperRelics() {
       return [1];
+    },
+    async getGuardianRelics() {
+      return [];
+    },
+    async getClaim() {
+      return null;
+    },
+    async getClaims(ids) {
+      return ids.map(() => null);
+    },
+    async getPendingKeeper() {
+      return ZERO_ADDRESS;
     },
     async createRelic() {
       return { record, txHash: SAMPLE_BASE_TX_HASH };
@@ -146,6 +162,51 @@ function makeMockChain(setMirrorUriSpy?: ReturnType<typeof vi.fn>): RelicRegistr
       return { record, txHash: SAMPLE_BASE_TX_HASH };
     },
     async sealRelic() {
+      return { record, txHash: SAMPLE_BASE_TX_HASH };
+    },
+    async revokeRelic() {
+      return { record, txHash: SAMPLE_BASE_TX_HASH };
+    },
+    async setCoGuardian() {
+      return { record, txHash: SAMPLE_BASE_TX_HASH };
+    },
+    async renounceCoGuardian() {
+      return { record, txHash: SAMPLE_BASE_TX_HASH };
+    },
+    async offerKeepership() {
+      return { record, txHash: SAMPLE_BASE_TX_HASH };
+    },
+    async cancelKeepershipOffer() {
+      return { record, txHash: SAMPLE_BASE_TX_HASH };
+    },
+    async acceptKeepership() {
+      return { record, txHash: SAMPLE_BASE_TX_HASH };
+    },
+    async initiateInheritance(relicId) {
+      return {
+        claim: {
+          relicId,
+          claimant: KEEPER_ADDR,
+          initiatedAt: 1700000000,
+          unlockAt: 1700000000 + 2_592_000,
+          active: true,
+        },
+        txHash: SAMPLE_BASE_TX_HASH,
+      };
+    },
+    async cancelInheritance(relicId) {
+      return {
+        claim: {
+          relicId,
+          claimant: ZERO_ADDRESS,
+          initiatedAt: 0,
+          unlockAt: 0,
+          active: false,
+        },
+        txHash: SAMPLE_BASE_TX_HASH,
+      };
+    },
+    async finalizeInheritance() {
       return { record, txHash: SAMPLE_BASE_TX_HASH };
     },
   };
@@ -2188,6 +2249,169 @@ describe('0G SDK waitForLogEntry sharded-node stall on Galileo (root cause + fix
       expect(backgroundWaitErr).toBeInstanceOf(ZeroGUploadCancelledError);
       expect(backgroundSendErr).toBeInstanceOf(ZeroGUploadCancelledError);
       expect(walletSendSpy).not.toHaveBeenCalled();
+    } finally {
+      consoleInfoSpy.mockRestore();
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it('VerifiedZeroGBlob.createSubmission matches Node SDK MemData byte-for-byte across all archive sizes (including Archive #001 = 684,531 B)', async () => {
+    // Sizes cover < 256 B, sub-segment multi-node splits, exact 256 KB, 256 KB + 1,
+    // 588,607 B, Archive #001 (684,531 B -> [2048, 512, 256]), and multi-MB archives.
+    const sizes = [
+      1,
+      17,
+      255,
+      256,
+      513,
+      1024,
+      50 * 1024,
+      120 * 1024,
+      180 * 1024,
+      256 * 1024,
+      256 * 1024 + 1,
+      588_607,
+      684_531,
+      700 * 1024,
+      1_258_291,
+      1_400_000,
+      2_726_298,
+    ];
+
+    const makeSyntheticBytes = (len: number): Uint8Array => {
+      const out = new Uint8Array(len);
+      if (len >= 4) {
+        out[0] = 0x52;
+        out[1] = 0x4c;
+        out[2] = 0x43;
+        out[3] = 0x31;
+      }
+      let state = (len * 2654435761) >>> 0;
+      for (let i = Math.min(4, len); i < len; i += 1) {
+        state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+        out[i] = (state >>> 24) & 0xff;
+      }
+      return out;
+    };
+
+    for (const byteLength of sizes) {
+      const payload = makeSyntheticBytes(byteLength);
+      const verifiedBlob = new VerifiedZeroGBlob(payload);
+      const refMemData = new SdkMemData(payload);
+
+      const [tree, treeErr] = await verifiedBlob.merkleTree();
+      expect(treeErr, `treeErr for size=${byteLength}`).toBeNull();
+      expect(tree, `tree for size=${byteLength}`).not.toBeNull();
+
+      const [submission, subErr] = await verifiedBlob.createSubmission('0x', KEEPER_ADDR);
+      expect(subErr, `subErr for size=${byteLength}`).toBeNull();
+      expect(submission, `submission for size=${byteLength}`).not.toBeNull();
+      expect(verifiedBlob.lastCreateSubmissionError).toBeNull();
+
+      const [refTree, refTreeErr] = await refMemData.merkleTree();
+      expect(refTreeErr).toBeNull();
+      const [refSubmission, refSubErr] = await refMemData.createSubmission('0x', KEEPER_ADDR);
+      expect(refSubErr).toBeNull();
+
+      const rootHash = tree!.rootHash()!;
+      const refRootHash = refTree!.rootHash()!;
+      expect(rootHash.toLowerCase(), `rootHash mismatch for size=${byteLength}`).toBe(
+        refRootHash.toLowerCase(),
+      );
+      expect(
+        computeZeroGSubmissionRoot(submission!.data.nodes).toLowerCase(),
+        `submission root fold mismatch for size=${byteLength}`,
+      ).toBe(rootHash.toLowerCase());
+
+      expect(submission!.data.length).toBe(byteLength);
+      expect(submission!.data.tags).toBe('0x');
+      expect(submission!.submitter).toBe(KEEPER_ADDR);
+      expect(
+        submission!.data.nodes.map((n) => ({ height: n.height, root: n.root.toLowerCase() })),
+        `submission nodes mismatch for size=${byteLength}`,
+      ).toEqual(
+        refSubmission!.data.nodes.map((n) => ({
+          height: Number(n.height),
+          root: String(n.root).toLowerCase(),
+        })),
+      );
+
+      // Every segment proof must match the reference SDK proof and validate against the root.
+      expect(tree!.leaves.length).toBe(refTree!.leaves.length);
+      for (let segIdx = 0; segIdx < tree!.leaves.length; segIdx += 1) {
+        const proof = tree!.proofAt(segIdx);
+        const refProof = refTree!.proofAt(segIdx);
+        expect(proof.path, `proof.path mismatch size=${byteLength} seg=${segIdx}`).toEqual(
+          refProof.path,
+        );
+        expect(
+          proof.lemma.map((h) => h.toLowerCase()),
+          `proof.lemma mismatch size=${byteLength} seg=${segIdx}`,
+        ).toEqual(refProof.lemma.map((h) => h.toLowerCase()));
+        expect(
+          proof.validateHash(rootHash, tree!.leaves[segIdx]!.hash, segIdx, tree!.leaves.length),
+          `proof.validateHash failed size=${byteLength} seg=${segIdx}`,
+        ).toBeNull();
+      }
+    }
+  });
+
+  it('preserves inner createSubmission failure reason in technicalDetail when SDK Uploader returns opaque Failed to create submission', async () => {
+    const consoleInfoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const payload = makeRlc1Bytes(0x77);
+      const adapter = new ZeroGStorageAdapter({
+        zeroGMode: 'galileo',
+        precheckTimeoutMs: 50,
+        uploadTimeoutMs: 5_000,
+        fetchFn: vi.fn(async (input) => {
+          if (String(input).includes('/file?root=')) {
+            return new Response('Not Found', { status: 404 });
+          }
+          return new Response(
+            JSON.stringify({ jsonrpc: '2.0', id: 1, result: '0xde0b6b3a7640000' }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }),
+        loadZeroGDeps: async () => ({
+          Blob: VerifiedZeroGBlob as unknown as ZeroGSdkDeps['Blob'],
+          Indexer: class OpaqueSubmissionErrorIndexer {
+            async upload(file: unknown) {
+              // Force an inner createSubmission error on the VerifiedZeroGBlob instance, then
+              // return the exact opaque Error('Failed to create submission') that SDK Uploader emits.
+              const verified = file as unknown as VerifiedZeroGBlob;
+              const origRead = verified.readFromFile.bind(verified);
+              verified.readFromFile = async () => {
+                throw new Error('simulated inner chunk read failure at offset 524288');
+              };
+              const [, innerErr] = await verified.createSubmission('0x', KEEPER_ADDR);
+              verified.readFromFile = origRead;
+              expect(innerErr).not.toBeNull();
+              return [
+                { txHash: '', rootHash: '', txSeq: 0 },
+                new Error('Failed to create submission'),
+              ] as [{ txHash: string; rootHash: string; txSeq: number }, Error | null];
+            }
+          },
+          BrowserProvider: class MockBrowserProvider {
+            async getSigner(addr?: string) {
+              return { address: addr };
+            }
+          },
+        }),
+      });
+
+      const caught = await adapter
+        .uploadEncryptedRelic(payload, { signer: makeMockSigner('0x40da') })
+        .catch((e: unknown) => e);
+
+      expect(caught).toBeInstanceOf(ZeroGMirrorError);
+      expect((caught as ZeroGMirrorError).technicalDetail).toContain('Failed to create submission');
+      expect((caught as ZeroGMirrorError).technicalDetail).toContain(
+        'simulated inner chunk read failure at offset 524288',
+      );
+      expect(consoleErrorSpy).toHaveBeenCalled();
     } finally {
       consoleInfoSpy.mockRestore();
       consoleErrorSpy.mockRestore();

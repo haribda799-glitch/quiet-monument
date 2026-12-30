@@ -21,7 +21,9 @@ import {
   ZERO_ADDRESS,
   formatRelicStatusLabel,
   getActiveRegistryAdapter,
+  mapRelicStatusToMeta,
   validateOptionalSuccessorAddress,
+  validateRelicUriByteLength,
   type KeeperSigner,
   type RelicRecord,
   type RelicRegistryAdapter,
@@ -437,23 +439,37 @@ export async function sealDraftToRegistry(input: {
     input.signer !== undefined
       ? getAddress(input.signer.account)
       : await chain.getKeeperAddress();
-  const coGuardian = validateOptionalSuccessorAddress(input.coGuardianInput, keeperAddress);
+  const coGuardian = validateOptionalSuccessorAddress(
+    input.coGuardianInput,
+    keeperAddress,
+    chain.registryAddress,
+  );
 
   const existingRelicId = input.draft.sealedMeta?.relicId;
   let existingRecord: RelicRecord | null = null;
   if (existingRelicId !== undefined) {
     const candidate = await chain.getRelic(existingRelicId);
-    if (
-      candidate !== null &&
-      candidate.keeper.toLowerCase() === keeperAddress.toLowerCase()
-    ) {
-      if (candidate.status !== RELIC_STATUS_ACTIVE) {
-        throw new Error(
-          `Archive No. ${existingRelicId} is finalized and can no longer receive new editions. Start a new monument to continue.`,
-        );
-      }
-      existingRecord = candidate;
+    if (candidate === null) {
+      throw new Error(
+        `Archive No. ${existingRelicId} could not be found in the current registry (${chain.networkLabel}). To avoid creating an unintended duplicate, sealing was stopped. Check that you are connected to the right registry or start a new monument.`,
+      );
     }
+    if (candidate.keeper.toLowerCase() !== keeperAddress.toLowerCase()) {
+      throw new Error(
+        `Archive No. ${existingRelicId} is now kept by a different account. Switch to the current Keeper account before publishing a new edition.`,
+      );
+    }
+    if (candidate.status === RELIC_STATUS_REVOKED) {
+      throw new Error(
+        `Archive No. ${existingRelicId} has been revoked and can no longer receive new editions. Start a new monument to continue.`,
+      );
+    }
+    if (candidate.status !== RELIC_STATUS_ACTIVE) {
+      throw new Error(
+        `Archive No. ${existingRelicId} is finalized and can no longer receive new editions. Start a new monument to continue.`,
+      );
+    }
+    existingRecord = candidate;
   }
 
   let normalizedExistingDek: string | undefined;
@@ -480,6 +496,7 @@ export async function sealDraftToRegistry(input: {
     ...(input.onUploadProgress !== undefined ? { onProgress: input.onUploadProgress } : {}),
   });
   const primaryUri = uploadResult.uri;
+  validateRelicUriByteLength(primaryUri, 'Primary archive pointer');
   const primaryGatewayUrl =
     uploadResult.gatewayUrl ??
     buildArweaveGatewayUrl(primaryUri, networkConfig.arweaveGatewayUrl) ??
@@ -497,6 +514,7 @@ export async function sealDraftToRegistry(input: {
     mirrorStatus = mirrorResult.status;
     mirrorError = mirrorResult.error;
   }
+  validateRelicUriByteLength(mirrorUri, 'Mirror archive pointer');
 
   input.onProgress?.('awaiting-signature');
 
@@ -531,7 +549,7 @@ export async function sealDraftToRegistry(input: {
     sealedMeta: {
       relicId: record.relicId,
       edition: record.edition,
-      status: record.status === 2 ? 'SEALED' : 'ACTIVE',
+      status: mapRelicStatusToMeta(record.status),
       primaryUri,
       ...(primaryGatewayUrl !== undefined ? { primaryGatewayUrl } : {}),
       mirrorUri,

@@ -28,8 +28,10 @@ import {
 import { AppLink, navigateTo, useLocationSearch } from '../router.js';
 import {
   RELIC_STATUS_REVOKED,
+  ZERO_ADDRESS,
   formatRelicStatusLabel,
   getActiveRegistryAdapter,
+  type InheritanceClaimRecord,
   type RelicRecord,
 } from '../services/chain.js';
 import {
@@ -43,6 +45,7 @@ import {
 import { getActiveArweaveStorage } from '../services/storageArweave.js';
 import {
   KeeperChainSwitchError,
+  extractKeeperTechnicalDetail,
   formatKeeperProviderError,
   useKeeperSession,
   type Eip1193Provider,
@@ -68,6 +71,12 @@ import {
   type KeeperDraft,
 } from '../services/draftStore.js';
 import { MonumentView } from './MonumentView.js';
+import {
+  AcceptKeepershipOfferCard,
+  EntrustedSuccessorCard,
+  PendingInheritanceClaimBanner,
+  StewardshipSuccessionPanel,
+} from './StewardshipPanel.js';
 import { SunlitCanvas } from './SunlitCanvas.js';
 import { TestnetBanner } from './TestnetBanner.js';
 
@@ -279,7 +288,22 @@ export function KeeperWorkspace() {
   const [isSwitchingChain, setIsSwitchingChain] = useState(false);
   const [copiedAddress, setCopiedAddress] = useState(false);
   const [onChainRelics, setOnChainRelics] = useState<RelicRecord[]>([]);
+  const [guardianRelics, setGuardianRelics] = useState<RelicRecord[]>([]);
+  const [claimsByRelicId, setClaimsByRelicId] = useState<Record<number, InheritanceClaimRecord>>(
+    {},
+  );
+  const [onChainError, setOnChainError] = useState<string | null>(null);
+  const [onChainTechnicalDetail, setOnChainTechnicalDetail] = useState<string | null>(null);
+  const [onChainReloadNonce, setOnChainReloadNonce] = useState(0);
   const [selectedRemoteRelic, setSelectedRemoteRelic] = useState<RelicRecord | null>(null);
+  const [selectedGuardianRelic, setSelectedGuardianRelic] = useState<RelicRecord | null>(null);
+  const [acceptOfferOpen, setAcceptOfferOpen] = useState(false);
+  const [pendingKeeperByRelicId, setPendingKeeperByRelicId] = useState<
+    Record<number, `0x${string}`>
+  >({});
+  const [bannerCancellingId, setBannerCancellingId] = useState<number | null>(null);
+  const [bannerCancelError, setBannerCancelError] = useState<string | null>(null);
+  const [bannerCancelTechnical, setBannerCancelTechnical] = useState<string | null>(null);
   const [isSyncingRemoteMirror, setIsSyncingRemoteMirror] = useState(false);
   const [remoteMirrorStage, setRemoteMirrorStage] = useState<ZeroGMirrorSyncStage | null>(null);
   const [remoteMirrorSubstatus, setRemoteMirrorSubstatus] = useState<string | null>(null);
@@ -316,8 +340,8 @@ export function KeeperWorkspace() {
   const keeperMenuRef = useRef<HTMLDivElement | null>(null);
   const switchToZeroGChainRef = useRef(session.switchToZeroGChain);
   switchToZeroGChainRef.current = session.switchToZeroGChain;
-  const switchToBaseSepoliaRef = useRef(session.switchToBaseSepolia);
-  switchToBaseSepoliaRef.current = session.switchToBaseSepolia;
+  const switchToRegistryChainRef = useRef(session.switchToRegistryChain);
+  switchToRegistryChainRef.current = session.switchToRegistryChain;
   const getEip1193ProviderRef = useRef(session.getEip1193Provider);
   getEip1193ProviderRef.current = session.getEip1193Provider;
   const activeAddressRef = useRef(session.activeAddress);
@@ -417,31 +441,144 @@ export function KeeperWorkspace() {
     };
   }, []);
 
+  const reloadOnChainShelf = useCallback(async () => {
+    setOnChainReloadNonce((n) => n + 1);
+  }, []);
+
   useEffect(() => {
     if (registry.isSandbox || !session.authenticated || session.activeAddress === null) {
       setOnChainRelics([]);
+      setGuardianRelics([]);
+      setClaimsByRelicId({});
+      setOnChainError(null);
+      setOnChainTechnicalDetail(null);
       setSelectedRemoteRelic(null);
+      setSelectedGuardianRelic(null);
+      setAcceptOfferOpen(false);
       return;
     }
     const targetAddress = session.activeAddress;
     let cancelled = false;
     (async () => {
       try {
-        const ids = await registry.getKeeperRelics(targetAddress);
-        const records = await Promise.all(ids.map((id) => registry.getRelic(id)));
-        if (!cancelled) {
-          setOnChainRelics(records.filter((r): r is RelicRecord => r !== null));
+        setOnChainError(null);
+        setOnChainTechnicalDetail(null);
+        const [keeperIds, guardianIds] = await Promise.all([
+          registry.getKeeperRelics(targetAddress),
+          registry.getGuardianRelics(targetAddress),
+        ]);
+        const [keeperRecords, guardianRecords] = await Promise.all([
+          registry.getRelics(keeperIds),
+          registry.getRelics(guardianIds),
+        ]);
+        const validKeeper = keeperRecords.filter(
+          (r): r is RelicRecord => r !== null && r.status !== RELIC_STATUS_REVOKED,
+        );
+        const validGuardian = guardianRecords.filter(
+          (r): r is RelicRecord => r !== null && r.status !== RELIC_STATUS_REVOKED,
+        );
+
+        const uniqueIds = Array.from(
+          new Set([...validKeeper.map((r) => r.relicId), ...validGuardian.map((r) => r.relicId)]),
+        );
+        const fetchedClaims = uniqueIds.length > 0 ? await registry.getClaims(uniqueIds) : [];
+        const claimMap: Record<number, InheritanceClaimRecord> = {};
+        for (const claim of fetchedClaims) {
+          if (claim !== null && claim.active) {
+            claimMap[claim.relicId] = claim;
+          }
         }
-      } catch {
+
         if (!cancelled) {
-          setOnChainRelics([]);
+          setOnChainRelics(validKeeper);
+          setGuardianRelics(validGuardian);
+          setClaimsByRelicId(claimMap);
+          setSelectedRemoteRelic((prev) =>
+            prev === null ? null : (validKeeper.find((r) => r.relicId === prev.relicId) ?? null),
+          );
+          setSelectedGuardianRelic((prev) =>
+            prev === null ? null : (validGuardian.find((r) => r.relicId === prev.relicId) ?? null),
+          );
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setOnChainError('Could not load your on-chain records right now.');
+          setOnChainTechnicalDetail(extractKeeperTechnicalDetail(err));
         }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [registry, session.authenticated, session.activeAddress]);
+  }, [registry, session.authenticated, session.activeAddress, onChainReloadNonce]);
+
+  const focusedOwnedRelicId = useMemo(() => {
+    if (selectedRemoteRelic !== null) {
+      return selectedRemoteRelic.relicId;
+    }
+    if (selectedGuardianRelic !== null || acceptOfferOpen) {
+      return null;
+    }
+    return activeDraft?.sealedMeta?.relicId ?? null;
+  }, [selectedRemoteRelic, selectedGuardianRelic, acceptOfferOpen, activeDraft?.sealedMeta?.relicId]);
+
+  useEffect(() => {
+    if (registry.isSandbox || focusedOwnedRelicId === null) {
+      return;
+    }
+    const targetId = focusedOwnedRelicId;
+    let cancelled = false;
+    (async () => {
+      try {
+        const pending = await registry.getPendingKeeper(targetId);
+        if (!cancelled) {
+          setPendingKeeperByRelicId((prev) => ({ ...prev, [targetId]: pending }));
+        }
+      } catch {
+        // Keep previous cached pending offer on transient RPC failure.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [registry, focusedOwnedRelicId, onChainReloadNonce]);
+
+  const activeDraftOnChainRecord = useMemo(() => {
+    const relicId = activeDraft?.sealedMeta?.relicId;
+    if (relicId === undefined) return null;
+    return onChainRelics.find((r) => r.relicId === relicId) ?? null;
+  }, [activeDraft?.sealedMeta?.relicId, onChainRelics]);
+
+  const getStewardshipSigner = useCallback(async () => {
+    const account = activeAddressRef.current;
+    if (account === null) {
+      throw new Error('Please sign in as Keeper before updating this monument.');
+    }
+    if (!session.isOnTargetChain && !registry.isSandbox) {
+      const switched = await switchToRegistryChainRef.current();
+      if (switched !== undefined) {
+        return { account, provider: switched };
+      }
+    }
+    return { account, provider: await getEip1193ProviderRef.current() };
+  }, [registry.isSandbox, session.isOnTargetChain]);
+
+  const handleCancelBannerClaim = async (relicId: number) => {
+    if (bannerCancellingId !== null) return;
+    setBannerCancelError(null);
+    setBannerCancelTechnical(null);
+    setBannerCancellingId(relicId);
+    try {
+      const signer = await getStewardshipSigner();
+      await registry.cancelInheritance(relicId, signer);
+      await reloadOnChainShelf();
+    } catch (err) {
+      setBannerCancelError(formatKeeperProviderError(err, networkConfig.chainName));
+      setBannerCancelTechnical(extractKeeperTechnicalDetail(err));
+    } finally {
+      setBannerCancellingId(null);
+    }
+  };
 
   const remoteOnlyRelics = useMemo(() => {
     if (registry.isSandbox || onChainRelics.length === 0) {
@@ -484,9 +621,9 @@ export function KeeperWorkspace() {
     setErrorBanner(null);
     setIsSwitchingChain(true);
     try {
-      await session.switchToBaseSepolia();
+      await session.switchToRegistryChain();
     } catch (err) {
-      setErrorBanner(formatKeeperProviderError(err));
+      setErrorBanner(formatKeeperProviderError(err, networkConfig.chainName));
     } finally {
       setIsSwitchingChain(false);
     }
@@ -523,7 +660,7 @@ export function KeeperWorkspace() {
         primaryUri: targetRelic.primaryUri,
         expectedContentHash: targetRelic.contentHash,
         switchToZeroG: () => switchToZeroGChainRef.current(),
-        switchToBase: () => switchToBaseSepoliaRef.current(),
+        switchToBase: () => switchToRegistryChainRef.current(),
         getSigner: async (verifiedProvider?: Eip1193Provider) => {
           const account = activeAddressRef.current;
           if (account === null) {
@@ -591,7 +728,7 @@ export function KeeperWorkspace() {
           );
         } else {
           setRemoteMirrorError(
-            'Could not return your account to Base Sepolia to record the backup pointer. Your primary monument remains safely sealed.',
+            `Could not return your account to ${networkConfig.chainName} to record the backup pointer. Your primary monument remains safely sealed.`,
           );
         }
       } else if (err instanceof ZeroGMirrorError) {
@@ -629,7 +766,7 @@ export function KeeperWorkspace() {
       case 'resuming-0g':
         return 'Resuming backup upload (no extra 0G fee needed)...';
       case 'switching-base':
-        return 'Returning to Base Sepolia...';
+        return `Returning to ${networkConfig.chainName}...`;
       case 'updating-registry':
         return 'Recording mirror pointer in Deed...';
       default:
@@ -775,6 +912,8 @@ export function KeeperWorkspace() {
     setFieldErrors({});
     setStatusNotice(null);
     setSelectedRemoteRelic(null);
+    setSelectedGuardianRelic(null);
+    setAcceptOfferOpen(false);
     const created = await saveDraft(createEmptyDraft());
     setLastSavedIso(created.updatedAtIso);
     const refreshed = await listDrafts();
@@ -789,6 +928,8 @@ export function KeeperWorkspace() {
     setFieldErrors({});
     setStatusNotice(null);
     setSelectedRemoteRelic(null);
+    setSelectedGuardianRelic(null);
+    setAcceptOfferOpen(false);
     const loaded = await getDraft(draftId);
     if (loaded !== null) {
       setActiveDraft(loaded);
@@ -1346,7 +1487,7 @@ export function KeeperWorkspace() {
                             }}
                             className="w-full text-left px-2.5 py-2 min-h-[40px] rounded-lg font-body text-[14px] font-medium text-[#5C4400] bg-[#FFF1C2] hover:bg-[#F7E5A8] transition-colors cursor-pointer"
                           >
-                            {isSwitchingChain ? 'Switching...' : 'Switch to Base Sepolia'}
+                            {isSwitchingChain ? 'Switching...' : `Switch to ${networkConfig.chainName}`}
                           </button>
                         )}
                         <button
@@ -1420,13 +1561,20 @@ export function KeeperWorkspace() {
 
             <ul className="flex flex-col gap-2">
               {shelf.map((item) => {
-                const isSelected = selectedRemoteRelic === null && activeDraft?.id === item.id;
+                const isSelected =
+                  !acceptOfferOpen &&
+                  selectedGuardianRelic === null &&
+                  selectedRemoteRelic === null &&
+                  activeDraft?.id === item.id;
                 const displayName =
                   item.fullName.trim().length > 0 ? item.fullName.trim() : 'Untitled monument';
                 const hasRealMirror =
                   networkConfig.zeroGMode === 'sandbox'
                     ? (item.sealedMeta?.mirrorUri.trim().length ?? 0) > 0
                     : isRealZeroGMirrorUri(item.sealedMeta?.mirrorUri);
+                const hasActiveClaim =
+                  item.sealedMeta !== undefined &&
+                  claimsByRelicId[item.sealedMeta.relicId]?.active === true;
                 const stage =
                   item.sealedMeta !== undefined
                     ? `Edition ${item.sealedMeta.edition} · ${
@@ -1456,6 +1604,11 @@ export function KeeperWorkspace() {
                       <span className="block font-body text-[13px] text-[#5A5247] mt-0.5 truncate">
                         {subtitle}
                       </span>
+                      {hasActiveClaim && (
+                        <span className="inline-block mt-1.5 text-[12px] font-medium px-2 py-0.5 rounded-full bg-[#FFF1C2] text-[#5C4400] border border-[#D4B45A]">
+                          Claim active
+                        </span>
+                      )}
                     </button>
                     {item.sealedMeta === undefined && (
                       <button
@@ -1474,13 +1627,21 @@ export function KeeperWorkspace() {
               })}
 
               {remoteOnlyRelics.map((remote) => {
-                const isSelected = selectedRemoteRelic?.relicId === remote.relicId;
+                const isSelected =
+                  !acceptOfferOpen &&
+                  selectedGuardianRelic === null &&
+                  selectedRemoteRelic?.relicId === remote.relicId;
                 const padded = String(remote.relicId).padStart(3, '0');
+                const hasActiveClaim = claimsByRelicId[remote.relicId]?.active === true;
                 return (
                   <li key={`remote-${remote.relicId}`}>
                     <button
                       type="button"
-                      onClick={() => setSelectedRemoteRelic(remote)}
+                      onClick={() => {
+                        setAcceptOfferOpen(false);
+                        setSelectedGuardianRelic(null);
+                        setSelectedRemoteRelic(remote);
+                      }}
                       className={`w-full text-left rounded-lg px-3.5 py-2.5 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] ${
                         isSelected
                           ? 'bg-[#FBF9F4] border-[#8C8272] shadow-[0_1px_3px_rgba(28,26,23,0.06)]'
@@ -1500,11 +1661,40 @@ export function KeeperWorkspace() {
                           ? 'Primary + Mirror'
                           : 'Primary only'}
                       </span>
+                      {hasActiveClaim && (
+                        <span className="inline-block mt-1.5 text-[12px] font-medium px-2 py-0.5 rounded-full bg-[#FFF1C2] text-[#5C4400] border border-[#D4B45A]">
+                          Claim active
+                        </span>
+                      )}
                     </button>
                   </li>
                 );
               })}
             </ul>
+
+            {onChainError !== null && (
+              <div
+                role="alert"
+                className="rounded-lg bg-[#FDF2EE] border border-[#C97A63] p-3 flex flex-col gap-2"
+              >
+                <p className="font-body text-[13px] text-[#8A2C17] leading-snug">{onChainError}</p>
+                <button
+                  type="button"
+                  onClick={() => void reloadOnChainShelf()}
+                  className="self-start font-body text-[13px] font-medium text-[#8A2C17] underline underline-offset-4 cursor-pointer"
+                >
+                  Retry
+                </button>
+                {onChainTechnicalDetail !== null && (
+                  <details className="text-[#5A5247]">
+                    <summary className="cursor-pointer font-body text-[12px] text-[#8A2C17] hover:underline">
+                      Technical details
+                    </summary>
+                    <p className="mt-1 font-label text-[11px] break-all">{onChainTechnicalDetail}</p>
+                  </details>
+                )}
+              </div>
+            )}
 
             <button
               type="button"
@@ -1513,7 +1703,74 @@ export function KeeperWorkspace() {
             >
               + New Monument
             </button>
+
+            {!registry.isSandbox && session.authenticated && session.activeAddress !== null && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedRemoteRelic(null);
+                  setSelectedGuardianRelic(null);
+                  setAcceptOfferOpen((v) => !v);
+                }}
+                className="w-full text-left px-2 py-1.5 font-body text-[13px] font-medium text-[#7A4E2D] hover:underline underline-offset-4 cursor-pointer"
+              >
+                {acceptOfferOpen ? 'Close keepership offer lookup' : 'Accept keepership offer...'}
+              </button>
+            )}
           </div>
+
+          {!registry.isSandbox && guardianRelics.length > 0 && (
+            <>
+              <div className="border-t border-[#D9D0BE] my-5" aria-hidden="true" />
+              <div className="flex flex-col gap-2.5">
+                <div className="flex items-center justify-between px-1">
+                  <span className="font-body text-[13px] font-semibold text-[#5A5247]">
+                    Entrusted as Successor
+                  </span>
+                  <span className="font-body text-[13px] text-[#5A5247] tabular-nums">
+                    {guardianRelics.length}
+                  </span>
+                </div>
+                <ul className="flex flex-col gap-1.5">
+                  {guardianRelics.map((entrusted) => {
+                    const isSelected =
+                      !acceptOfferOpen && selectedGuardianRelic?.relicId === entrusted.relicId;
+                    const padded = String(entrusted.relicId).padStart(3, '0');
+                    const hasActiveClaim = claimsByRelicId[entrusted.relicId]?.active === true;
+                    return (
+                      <li key={`guardian-${entrusted.relicId}`}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAcceptOfferOpen(false);
+                            setSelectedRemoteRelic(null);
+                            setSelectedGuardianRelic(entrusted);
+                          }}
+                          className={`w-full text-left rounded-lg px-3.5 py-2.5 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] ${
+                            isSelected
+                              ? 'bg-[#FBF9F4] border-[#8C8272] shadow-[0_1px_3px_rgba(28,26,23,0.06)]'
+                              : 'bg-transparent border-transparent hover:bg-[#E5DEC9]/55'
+                          }`}
+                        >
+                          <span className="block font-body text-[14px] font-medium text-[#1C1A17] leading-snug">
+                            Archive #{padded}
+                          </span>
+                          <span className="block font-body text-[12px] text-[#5A5247] mt-0.5">
+                            Edition {entrusted.edition} · Successor role
+                          </span>
+                          {hasActiveClaim && (
+                            <span className="inline-block mt-1 text-[12px] font-medium px-2 py-0.5 rounded-full bg-[#FFF1C2] text-[#5C4400] border border-[#D4B45A]">
+                              Claim active
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </>
+          )}
 
           <div className="border-t border-[#D9D0BE] my-5" aria-hidden="true" />
 
@@ -1551,13 +1808,19 @@ export function KeeperWorkspace() {
                 },
               ]
             ).map((item) => {
-              const isActive = selectedRemoteRelic === null && activeSection === item.id;
+              const isActive =
+                !acceptOfferOpen &&
+                selectedGuardianRelic === null &&
+                selectedRemoteRelic === null &&
+                activeSection === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
                   aria-current={isActive ? 'page' : undefined}
                   onClick={() => {
+                    setAcceptOfferOpen(false);
+                    setSelectedGuardianRelic(null);
                     setSelectedRemoteRelic(null);
                     setActiveSection(item.id);
                   }}
@@ -1619,13 +1882,54 @@ export function KeeperWorkspace() {
               </div>
             )}
 
-            {loading || (activeDraft === null && selectedRemoteRelic === null) ? (
+            {loading ||
+            (activeDraft === null &&
+              selectedRemoteRelic === null &&
+              selectedGuardianRelic === null &&
+              !acceptOfferOpen) ? (
               <p className="font-body text-[15px] text-[#5A5247]">Opening Family Shelf...</p>
+            ) : acceptOfferOpen && session.activeAddress !== null ? (
+              <AcceptKeepershipOfferCard
+                context={{
+                  registry,
+                  activeAddress: session.activeAddress,
+                  chainName: networkConfig.chainName,
+                  getSigner: getStewardshipSigner,
+                  onRefresh: reloadOnChainShelf,
+                }}
+                onClose={() => setAcceptOfferOpen(false)}
+              />
+            ) : selectedGuardianRelic !== null && session.activeAddress !== null ? (
+              <EntrustedSuccessorCard
+                record={selectedGuardianRelic}
+                claim={claimsByRelicId[selectedGuardianRelic.relicId] ?? null}
+                context={{
+                  registry,
+                  activeAddress: session.activeAddress,
+                  chainName: networkConfig.chainName,
+                  getSigner: getStewardshipSigner,
+                  onRefresh: reloadOnChainShelf,
+                }}
+              />
             ) : selectedRemoteRelic !== null ? (
               <section
                 aria-label="On-chain archive record"
                 className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-6 flex flex-col gap-5"
               >
+                {claimsByRelicId[selectedRemoteRelic.relicId]?.active &&
+                  session.activeAddress !== null && (
+                    <PendingInheritanceClaimBanner
+                      relicId={selectedRemoteRelic.relicId}
+                      claim={claimsByRelicId[selectedRemoteRelic.relicId]!}
+                      chainName={networkConfig.chainName}
+                      isCancelling={bannerCancellingId === selectedRemoteRelic.relicId}
+                      error={bannerCancelError}
+                      technicalDetail={bannerCancelTechnical}
+                      onCancelClaim={() =>
+                        void handleCancelBannerClaim(selectedRemoteRelic.relicId)
+                      }
+                    />
+                  )}
                 <div className="flex flex-col gap-1.5">
                   <span className="font-body text-[13px] font-semibold text-[#7A4E2D]">
                     On-chain registry record · {formatRelicStatusLabel(selectedRemoteRelic.status)}
@@ -1635,10 +1939,11 @@ export function KeeperWorkspace() {
                     {selectedRemoteRelic.edition}
                   </h1>
                   <p className="font-body text-[15px] text-[#5A5247] text-pretty">
-                    This Ownership Deed is recorded under your Keeper account on Base Sepolia, while
-                    its local draft files are not stored in this browser yet. Restore an editable
-                    draft with your Family Pass key below, or import a saved{' '}
-                    <code className="font-label text-[13px]">.relic-draft.zip</code> backup.
+                    This Ownership Deed is recorded under your Keeper account on{' '}
+                    {networkConfig.chainName}, while its local draft files are not stored in this
+                    browser yet. Restore an editable draft with your Family Pass key below, or
+                    import a saved <code className="font-label text-[13px]">.relic-draft.zip</code>{' '}
+                    backup.
                   </p>
                 </div>
 
@@ -1694,7 +1999,7 @@ export function KeeperWorkspace() {
                           rel="noopener noreferrer"
                           className="underline underline-offset-4 hover:text-[#7A4E2D] transition-colors"
                         >
-                          Base Sepolia · {formatShortAddress(registry.registryAddress)} ↗
+                          {networkConfig.chainName} · {formatShortAddress(registry.registryAddress)} ↗
                         </a>
                       ) : (
                         registry.networkLabel
@@ -1942,6 +2247,24 @@ export function KeeperWorkspace() {
                   </div>
                 )}
 
+                {session.activeAddress !== null &&
+                  selectedRemoteRelic.status !== RELIC_STATUS_REVOKED && (
+                    <StewardshipSuccessionPanel
+                      record={selectedRemoteRelic}
+                      claim={claimsByRelicId[selectedRemoteRelic.relicId] ?? null}
+                      pendingKeeper={
+                        pendingKeeperByRelicId[selectedRemoteRelic.relicId] ?? ZERO_ADDRESS
+                      }
+                      context={{
+                        registry,
+                        activeAddress: session.activeAddress,
+                        chainName: networkConfig.chainName,
+                        getSigner: getStewardshipSigner,
+                        onRefresh: reloadOnChainShelf,
+                      }}
+                    />
+                  )}
+
                 <div className="border-t border-[#D9D0BE] pt-4 flex flex-wrap items-center gap-3">
                   <AppLink
                     to={`/r/${selectedRemoteRelic.relicId}`}
@@ -1960,6 +2283,23 @@ export function KeeperWorkspace() {
               </section>
             ) : activeDraft !== null && (
               <>
+                {activeDraft.sealedMeta !== undefined &&
+                  claimsByRelicId[activeDraft.sealedMeta.relicId]?.active &&
+                  session.activeAddress !== null && (
+                    <div className="mb-6">
+                      <PendingInheritanceClaimBanner
+                        relicId={activeDraft.sealedMeta.relicId}
+                        claim={claimsByRelicId[activeDraft.sealedMeta.relicId]!}
+                        chainName={networkConfig.chainName}
+                        isCancelling={bannerCancellingId === activeDraft.sealedMeta.relicId}
+                        error={bannerCancelError}
+                        technicalDetail={bannerCancelTechnical}
+                        onCancelClaim={() =>
+                          void handleCancelBannerClaim(activeDraft.sealedMeta!.relicId)
+                        }
+                      />
+                    </div>
+                  )}
                 {/* SECTION 1: COVER & VOICE */}
                 {activeSection === 'cover' && (
                   <div>
@@ -2791,12 +3131,36 @@ export function KeeperWorkspace() {
                     )}
                   </div>
                 )}
+
+                {activeDraftOnChainRecord !== null &&
+                  session.activeAddress !== null &&
+                  activeDraftOnChainRecord.status !== RELIC_STATUS_REVOKED && (
+                    <div className="mt-8">
+                      <StewardshipSuccessionPanel
+                        record={activeDraftOnChainRecord}
+                        claim={claimsByRelicId[activeDraftOnChainRecord.relicId] ?? null}
+                        pendingKeeper={
+                          pendingKeeperByRelicId[activeDraftOnChainRecord.relicId] ?? ZERO_ADDRESS
+                        }
+                        context={{
+                          registry,
+                          activeAddress: session.activeAddress,
+                          chainName: networkConfig.chainName,
+                          getSigner: getStewardshipSigner,
+                          onRefresh: reloadOnChainShelf,
+                        }}
+                      />
+                    </div>
+                  )}
               </>
             )}
           </main>
 
           {/* STICKY RIGHT LIVE COVER PREVIEW (≥1280px) */}
-          {activeDraft !== null && selectedRemoteRelic === null && (
+          {activeDraft !== null &&
+            selectedRemoteRelic === null &&
+            selectedGuardianRelic === null &&
+            !acceptOfferOpen && (
             <aside
               aria-label="Live cover preview"
               className="hidden xl:flex flex-col gap-3 w-[360px] shrink-0 sticky top-24"

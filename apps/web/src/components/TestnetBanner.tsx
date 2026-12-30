@@ -7,18 +7,23 @@ export interface TestnetBannerProps {
 
 /**
  * Slim high-contrast environment notice strip shown on Keeper Workspace and Sealing Desk.
+ * Hidden automatically when running on Base Mainnet with non-sandbox storage.
  */
 export function TestnetBanner({ isSandbox, arweaveMode }: TestnetBannerProps) {
-  const effectiveArweaveMode = arweaveMode ?? getActiveNetworkConfig().arweaveMode;
+  const networkConfig = getActiveNetworkConfig();
+  const effectiveArweaveMode = arweaveMode ?? networkConfig.arweaveMode;
+
+  if (!isSandbox && !networkConfig.isTestnet && effectiveArweaveMode !== 'turbo-sandbox') {
+    return null;
+  }
 
   let message: string;
   if (effectiveArweaveMode === 'turbo-sandbox') {
-    message =
-      'Test mode (Base Sepolia + ar.io Sandbox) — test uploads expire after ~3 days and are not permanent.';
+    message = `Test mode (${networkConfig.chainName} + ar.io Sandbox) — test uploads expire after ~3 days and are not permanent.`;
   } else if (isSandbox) {
     message = 'Local sandbox mode — entries stay only in this browser.';
   } else {
-    message = 'Test mode (Base Sepolia) — records are for testing and not permanent.';
+    message = `Test mode (${networkConfig.chainName}) — records are for testing and not permanent.`;
   }
 
   return (

@@ -1,7 +1,11 @@
-import { encodeAbiParameters, encodeEventTopics, type Abi, type WalletClient } from 'viem';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { BaseError, ContractFunctionRevertedError, encodeAbiParameters, encodeEventTopics, type Abi, type WalletClient } from 'viem';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import familyRelicRegistryAbiJson from '../../../contracts/abi/FamilyRelicRegistry.json';
 import {
+  BASE_MAINNET_CHAIN_ID,
+  BASE_MAINNET_CHAIN_ID_HEX,
+  BASE_MAINNET_EXPLORER_URL,
   BASE_SEPOLIA_CHAIN_ID,
   BASE_SEPOLIA_CHAIN_ID_HEX,
   BASE_SEPOLIA_EXPLORER_URL,
@@ -10,6 +14,7 @@ import {
   buildAddressExplorerUrl,
   buildTxExplorerUrl,
   formatShortAddress,
+  getActiveRegistryChain,
   resolveNetworkConfig,
 } from '../src/config/network.js';
 import {
@@ -19,9 +24,15 @@ import {
   readPersistedSelectedWallet,
   resolveActiveKeeperWallet,
 } from '../src/components/KeeperAuthProvider.js';
+import { PendingInheritanceClaimBanner } from '../src/components/StewardshipPanel.js';
 import {
   BaseSepoliaRegistryAdapter,
+  DEFAULT_TIMELOCK_SECONDS,
+  LocalSandboxRegistryAdapter,
+  MAX_BATCH_QUERY,
+  MAX_RELIC_URI_BYTES,
   RELIC_STATUS_ACTIVE,
+  RELIC_STATUS_REVOKED,
   RELIC_STATUS_SEALED,
   ZERO_ADDRESS,
   decodeVyperRelicTuple,
@@ -170,7 +181,7 @@ describe('Step 4C-1 Base Sepolia registry integration', () => {
     });
 
     expect(adapter.isSandbox).toBe(false);
-    expect(adapter.networkLabel).toBe('Base Sepolia Registry (0xBD15...AE2e)');
+    expect(adapter.networkLabel).toBe('Base Sepolia Registry (0x40F1...3B11)');
 
     const record = await adapter.getRelic(5);
     expect(record).toEqual<RelicRecord>({
@@ -426,7 +437,7 @@ describe('Step 4C-1 Base Sepolia registry integration', () => {
 
     const mockChain: RelicRegistryAdapter = {
       isSandbox: false,
-      networkLabel: 'Base Sepolia Registry (0xBD15...AE2e)',
+      networkLabel: 'Base Sepolia Registry (0x40F1...3B11)',
       registryAddress: REGISTRY_ADDR,
       async getKeeperAddress() {
         return KEEPER_ADDR;
@@ -442,11 +453,53 @@ describe('Step 4C-1 Base Sepolia registry integration', () => {
       async sealRelic() {
         throw new Error('not called');
       },
+      async revokeRelic() {
+        throw new Error('not called');
+      },
+      async setCoGuardian() {
+        throw new Error('not called');
+      },
+      async renounceCoGuardian() {
+        throw new Error('not called');
+      },
+      async offerKeepership() {
+        throw new Error('not called');
+      },
+      async cancelKeepershipOffer() {
+        throw new Error('not called');
+      },
+      async acceptKeepership() {
+        throw new Error('not called');
+      },
+      async initiateInheritance() {
+        throw new Error('not called');
+      },
+      async cancelInheritance() {
+        throw new Error('not called');
+      },
+      async finalizeInheritance() {
+        throw new Error('not called');
+      },
       async getRelic() {
         return null;
       },
+      async getRelics(ids) {
+        return ids.map(() => null);
+      },
       async getKeeperRelics() {
         return [];
+      },
+      async getGuardianRelics() {
+        return [];
+      },
+      async getClaim() {
+        return null;
+      },
+      async getClaims(ids) {
+        return ids.map(() => null);
+      },
+      async getPendingKeeper() {
+        return ZERO_ADDRESS;
       },
     };
 
@@ -608,5 +661,411 @@ describe('Step 4C-1 Base Sepolia registry integration', () => {
         userHasEmbeddedWallet: true,
       }),
     ).toBe(embeddedWallet);
+  });
+
+  it('FamilyRelicRegistry v2: supports Base Mainnet parametrization and defaults to v2 Base Sepolia address', () => {
+    expect(DEFAULT_BASE_SEPOLIA_REGISTRY_ADDRESS).toBe(
+      '0x40F12D8EBE4Fd32F665Db316170E0D0e8C013B11',
+    );
+    const mainnet = resolveNetworkConfig({
+      MODE: 'production',
+      VITE_REGISTRY_MODE: 'base',
+      VITE_REGISTRY_ADDRESS: REGISTRY_ADDR,
+      VITE_BASE_RPC_URL: 'https://base-mainnet.example.org',
+    });
+    expect(mainnet.mode).toBe('base');
+    expect(mainnet.isTestnet).toBe(false);
+    expect(mainnet.chainId).toBe(BASE_MAINNET_CHAIN_ID);
+    expect(mainnet.chainIdHex).toBe(BASE_MAINNET_CHAIN_ID_HEX);
+    expect(mainnet.chainName).toBe('Base');
+    expect(mainnet.explorerBaseUrl).toBe(BASE_MAINNET_EXPLORER_URL);
+    expect(getActiveRegistryChain(mainnet).id).toBe(BASE_MAINNET_CHAIN_ID);
+    expect(buildTxExplorerUrl(SAMPLE_TX_HASH, mainnet.explorerBaseUrl)).toBe(
+      `${BASE_MAINNET_EXPLORER_URL}/tx/${SAMPLE_TX_HASH}`,
+    );
+  });
+
+  it('FamilyRelicRegistry v2: surfaces Vyper revert reasons from err.walk() and multiline RPC errors', () => {
+    const reverted = new ContractFunctionRevertedError({
+      abi: ABI,
+      data: '0x08c379a0',
+      functionName: 'create_relic',
+      message: 'reverted with reason string "fee: incorrect value"',
+    });
+    Object.defineProperty(reverted, 'reason', { value: 'fee: incorrect value' });
+    const wrapped = new BaseError('Contract call failed', { cause: reverted });
+    const calmFeeMsg = formatKeeperProviderError(wrapped, 'Base Sepolia');
+    expect(calmFeeMsg).toMatch(/fee amount has changed/i);
+    expect(calmFeeMsg.toLowerCase()).not.toMatch(/\b(nft|mint|gas|wallet|blockchain|hash|token)\b/);
+
+    const multilineErr = new Error(
+      'Execution failed for unknown reason.\nreverted with the following reason:\nshelf: keeper relic limit reached\nDetails: RPC node timeout',
+    );
+    expect(formatKeeperProviderError(multilineErr, 'Base')).toMatch(/maximum of 256 monuments/i);
+    expect(
+      formatKeeperProviderError(
+        new Error('reverted with the following reason:\nmirror: cannot clear on sealed relic'),
+        'Base Sepolia',
+      ),
+    ).toMatch(/cannot be cleared after a monument is permanently sealed/i);
+    expect(
+      formatKeeperProviderError(
+        new Error('reverted with the following reason:\ninheritance: timelock not elapsed'),
+        'Base Sepolia',
+      ),
+    ).toMatch(/30-day waiting period/i);
+  });
+
+  it('FamilyRelicRegistry v2: batches getRelics & getClaims in slices of 64 and propagates RPC 429 errors', async () => {
+    const ids = Array.from({ length: 70 }, (_, idx) => idx + 1);
+    const batchSizes: number[] = [];
+    const readContract = vi.fn(
+      async ({ functionName, args }: { functionName: string; args?: readonly unknown[] }) => {
+        if (functionName === 'get_relics') {
+          const slice = args?.[0] as bigint[];
+          batchSizes.push(slice.length);
+          return slice.map((id) => ({
+            keeper: KEEPER_ADDR,
+            co_guardian: ZERO_ADDRESS,
+            primary_uri: `ar://tx-${String(id)}`,
+            mirror_uri: '',
+            content_hash: SAMPLE_HASH,
+            edition: 1,
+            status: RELIC_STATUS_ACTIVE,
+            created_at: 1700000000n,
+            updated_at: 1700000000n,
+          }));
+        }
+        if (functionName === 'get_claims') {
+          const slice = args?.[0] as bigint[];
+          return slice.map((id) => ({
+            claimant: GUARDIAN_ADDR,
+            initiated_at: 1700000000n,
+            unlock_at: 1700000000n + BigInt(DEFAULT_TIMELOCK_SECONDS),
+            active: id === 70n,
+          }));
+        }
+        throw new Error(`Unexpected readContract: ${functionName}`);
+      },
+    );
+
+    const adapter = new BaseSepoliaRegistryAdapter({
+      registryAddress: REGISTRY_ADDR,
+      rpcUrl: DEFAULT_BASE_SEPOLIA_RPC_URL,
+      publicClient: { readContract } as unknown as BaseSepoliaPublicClient,
+    });
+
+    const relics = await adapter.getRelics(ids);
+    expect(batchSizes).toEqual([MAX_BATCH_QUERY, 6]);
+    expect(relics).toHaveLength(70);
+    expect(relics[69]?.relicId).toBe(70);
+
+    const claims = await adapter.getClaims(ids);
+    expect(claims).toHaveLength(70);
+    expect(claims[69]?.active).toBe(true);
+    expect(claims[0]?.active).toBe(false);
+
+    // HTTP 429 must propagate instead of silently returning []
+    const rateLimitedAdapter = new BaseSepoliaRegistryAdapter({
+      registryAddress: REGISTRY_ADDR,
+      rpcUrl: DEFAULT_BASE_SEPOLIA_RPC_URL,
+      publicClient: {
+        readContract: vi.fn(async () => {
+          throw new Error('HTTP 429 Too Many Requests');
+        }),
+      } as unknown as BaseSepoliaPublicClient,
+    });
+    await expect(rateLimitedAdapter.getKeeperRelics(KEEPER_ADDR)).rejects.toThrow(/429/);
+  });
+
+  it('FamilyRelicRegistry v2: filters foreign RelicCreated logs (L-11) and enforces decode statuses 0/1/2/3/unknown', async () => {
+    expect(
+      decodeVyperRelicTuple(1, [
+        KEEPER_ADDR,
+        ZERO_ADDRESS,
+        'ar://revoked',
+        '',
+        SAMPLE_HASH,
+        1,
+        RELIC_STATUS_REVOKED,
+        100n,
+        200n,
+      ])?.status,
+    ).toBe(RELIC_STATUS_REVOKED);
+    expect(
+      decodeVyperRelicTuple(1, [
+        KEEPER_ADDR,
+        ZERO_ADDRESS,
+        'ar://unknown',
+        '',
+        SAMPLE_HASH,
+        1,
+        99,
+        100n,
+        200n,
+      ]),
+    ).toBeNull();
+
+    const foreignAddr = '0x9999999999999999999999999999999999999999' as const;
+    const spoofedTopics = encodeEventTopics({
+      abi: ABI,
+      eventName: 'RelicCreated',
+      args: { relic_id: 999n, keeper: KEEPER_ADDR, co_guardian: ZERO_ADDRESS },
+    });
+    const realTopics = encodeEventTopics({
+      abi: ABI,
+      eventName: 'RelicCreated',
+      args: { relic_id: 42n, keeper: KEEPER_ADDR, co_guardian: ZERO_ADDRESS },
+    });
+    const data = encodeAbiParameters(
+      [
+        { name: 'primary_uri', type: 'string' },
+        { name: 'mirror_uri', type: 'string' },
+        { name: 'content_hash', type: 'bytes32' },
+        { name: 'edition', type: 'uint32' },
+      ],
+      ['ar://real', '', SAMPLE_HASH, 1],
+    );
+
+    const adapter = new BaseSepoliaRegistryAdapter({
+      registryAddress: REGISTRY_ADDR,
+      rpcUrl: DEFAULT_BASE_SEPOLIA_RPC_URL,
+      publicClient: {
+        readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
+          if (functionName === 'mint_fee') return 0n;
+          if (functionName === 'relics') {
+            return {
+              keeper: KEEPER_ADDR,
+              co_guardian: ZERO_ADDRESS,
+              primary_uri: 'ar://real',
+              mirror_uri: '',
+              content_hash: SAMPLE_HASH,
+              edition: 1,
+              status: RELIC_STATUS_ACTIVE,
+              created_at: 100n,
+              updated_at: 100n,
+            };
+          }
+          throw new Error(`unexpected ${functionName}`);
+        }),
+        simulateContract: vi.fn(async () => ({ request: {}, result: 42n })),
+        waitForTransactionReceipt: vi.fn(async () => ({
+          status: 'success' as const,
+          logs: [
+            { address: foreignAddr, topics: spoofedTopics, data },
+            { address: REGISTRY_ADDR, topics: realTopics, data },
+          ],
+        })),
+      } as unknown as BaseSepoliaPublicClient,
+      walletClientFactory: () =>
+        ({ writeContract: vi.fn(async () => SAMPLE_TX_HASH) }) as unknown as WalletClient,
+    });
+
+    const created = await adapter.createRelic({
+      primaryUri: 'ar://real',
+      mirrorUri: '',
+      contentHash: SAMPLE_HASH,
+      coGuardian: ZERO_ADDRESS,
+      signer: { account: KEEPER_ADDR, provider: { async request() { return null; } } },
+    });
+    expect(created.record.relicId).toBe(42);
+
+    // URI > 256 bytes rejected before sending tx
+    await expect(
+      adapter.createRelic({
+        primaryUri: `ar://${'x'.repeat(MAX_RELIC_URI_BYTES)}`,
+        mirrorUri: '',
+        contentHash: SAMPLE_HASH,
+        coGuardian: ZERO_ADDRESS,
+        signer: { account: KEEPER_ADDR, provider: { async request() { return null; } } },
+      }),
+    ).rejects.toThrow(/256-byte/i);
+  });
+
+  it('FamilyRelicRegistry v2: sealDraftToRegistry refuses to silently mint duplicate on missing or wrong-owner relic', async () => {
+    const createRelicSpy = vi.fn();
+    const arweave = new LocalSandboxArweaveAdapter();
+    const mockChain: RelicRegistryAdapter = {
+      isSandbox: false,
+      networkLabel: 'Base Sepolia Registry (0x40F1...3B11)',
+      registryAddress: REGISTRY_ADDR,
+      async getKeeperAddress() { return KEEPER_ADDR; },
+      async getMintFee() { return 0n; },
+      createRelic: createRelicSpy,
+      async publishEdition() { throw new Error('unused'); },
+      async setMirrorUri() { throw new Error('unused'); },
+      async sealRelic() { throw new Error('unused'); },
+      async revokeRelic() { throw new Error('unused'); },
+      async setCoGuardian() { throw new Error('unused'); },
+      async renounceCoGuardian() { throw new Error('unused'); },
+      async offerKeepership() { throw new Error('unused'); },
+      async cancelKeepershipOffer() { throw new Error('unused'); },
+      async acceptKeepership() { throw new Error('unused'); },
+      async initiateInheritance() { throw new Error('unused'); },
+      async cancelInheritance() { throw new Error('unused'); },
+      async finalizeInheritance() { throw new Error('unused'); },
+      async getRelic() { return null; },
+      async getRelics(ids) { return ids.map(() => null); },
+      async getKeeperRelics() { return []; },
+      async getGuardianRelics() { return []; },
+      async getClaim() { return null; },
+      async getClaims(ids) { return ids.map(() => null); },
+      async getPendingKeeper() { return ZERO_ADDRESS; },
+    };
+
+    const draftWithMissingRemote = await saveDraft({
+      ...(await buildSampleDraft()),
+      sealedMeta: {
+        relicId: 5,
+        edition: 1,
+        status: 'ACTIVE',
+        primaryUri: 'ar://old',
+        mirrorUri: '',
+        mirrorStatus: 'not-synced',
+        contentHash: SAMPLE_HASH,
+        coGuardian: ZERO_ADDRESS,
+        sealedAtIso: new Date().toISOString(),
+      },
+    });
+
+    await expect(
+      sealDraftToRegistry({
+        draft: draftWithMissingRemote,
+        coGuardianInput: '',
+        origin: 'https://quietmonument.app',
+        adapters: { arweave, chain: mockChain },
+        signer: { account: KEEPER_ADDR, provider: { async request() { return null; } } },
+      }),
+    ).rejects.toThrow(/avoid creating an unintended duplicate/i);
+    expect(createRelicSpy).not.toHaveBeenCalled();
+
+    // Ownership changed to a different Keeper account
+    const differentOwnerChain: RelicRegistryAdapter = {
+      ...mockChain,
+      async getRelic() {
+        return {
+          relicId: 5,
+          keeper: GUARDIAN_ADDR,
+          coGuardian: ZERO_ADDRESS,
+          primaryUri: 'ar://old',
+          mirrorUri: '',
+          contentHash: SAMPLE_HASH,
+          edition: 1,
+          status: RELIC_STATUS_ACTIVE,
+          createdAt: 100,
+          updatedAt: 200,
+        };
+      },
+    };
+    await expect(
+      sealDraftToRegistry({
+        draft: draftWithMissingRemote,
+        coGuardianInput: '',
+        origin: 'https://quietmonument.app',
+        adapters: { arweave, chain: differentOwnerChain },
+        signer: { account: KEEPER_ADDR, provider: { async request() { return null; } } },
+      }),
+    ).rejects.toThrow(/different account/i);
+    expect(createRelicSpy).not.toHaveBeenCalled();
+
+    // Relic revoked on-chain
+    const revokedChain: RelicRegistryAdapter = {
+      ...mockChain,
+      async getRelic() {
+        return {
+          relicId: 5,
+          keeper: KEEPER_ADDR,
+          coGuardian: ZERO_ADDRESS,
+          primaryUri: 'ar://old',
+          mirrorUri: '',
+          contentHash: SAMPLE_HASH,
+          edition: 1,
+          status: RELIC_STATUS_REVOKED,
+          createdAt: 100,
+          updatedAt: 200,
+        };
+      },
+    };
+    await expect(
+      sealDraftToRegistry({
+        draft: draftWithMissingRemote,
+        coGuardianInput: '',
+        origin: 'https://quietmonument.app',
+        adapters: { arweave, chain: revokedChain },
+        signer: { account: KEEPER_ADDR, provider: { async request() { return null; } } },
+      }),
+    ).rejects.toThrow(/revoked/i);
+    expect(createRelicSpy).not.toHaveBeenCalled();
+  });
+
+  it('FamilyRelicRegistry v2: LocalSandboxRegistryAdapter enforces two-step transfer, guardian claims, proof-of-life, and revoke', async () => {
+    const sandbox = new LocalSandboxRegistryAdapter();
+    const dummyProvider: Eip1193Provider = { async request() { return null; } };
+    const keeper = { account: KEEPER_ADDR, provider: dummyProvider };
+    const guardian = { account: GUARDIAN_ADDR, provider: dummyProvider };
+    const thirdParty = {
+      account: '0x38E39a2B1C4D5E6F708192A3b4C5D6E7f809bc2a' as const,
+      provider: dummyProvider,
+    };
+
+    const created = await sandbox.createRelic({
+      primaryUri: 'ar://v2-primary',
+      mirrorUri: '',
+      contentHash: SAMPLE_HASH,
+      coGuardian: GUARDIAN_ADDR,
+      signer: keeper,
+    });
+    const relicId = created.record.relicId;
+
+    expect(await sandbox.getGuardianRelics(GUARDIAN_ADDR)).toEqual([relicId]);
+
+    // Guardian initiates claim -> proof-of-life edit clears it automatically
+    const initiated = await sandbox.initiateInheritance(relicId, guardian);
+    expect(initiated.claim.active).toBe(true);
+    await expect(sandbox.finalizeInheritance(relicId, guardian)).rejects.toThrow(/30-day waiting period/i);
+
+    await sandbox.publishEdition({
+      relicId,
+      newPrimaryUri: 'ar://v2-ed2',
+      newMirrorUri: '',
+      newContentHash: SAMPLE_HASH,
+      signer: keeper,
+    });
+    expect(await sandbox.getClaim(relicId)).toBeNull();
+
+    // Two-step keepership offer & accept
+    await sandbox.offerKeepership(relicId, thirdParty.account, keeper);
+    expect(await sandbox.getPendingKeeper(relicId)).toBe(thirdParty.account);
+    await expect(sandbox.acceptKeepership(relicId, guardian)).rejects.toThrow(/recipient account/i);
+    const accepted = await sandbox.acceptKeepership(relicId, thirdParty);
+    expect(accepted.record.keeper).toBe(thirdParty.account);
+    expect(accepted.record.coGuardian).toBe(ZERO_ADDRESS);
+    expect(await sandbox.getGuardianRelics(GUARDIAN_ADDR)).toEqual([]);
+
+    // Revoke removes from shelf but keeps relic readable with STATUS_REVOKED
+    const revoked = await sandbox.revokeRelic(relicId, thirdParty);
+    expect(revoked.record.status).toBe(RELIC_STATUS_REVOKED);
+    expect(await sandbox.getKeeperRelics(thirdParty.account)).toEqual([]);
+    expect((await sandbox.getRelic(relicId))?.status).toBe(RELIC_STATUS_REVOKED);
+  });
+
+  it('FamilyRelicRegistry v2: PendingInheritanceClaimBanner renders calm alert with claimant and unlock date', () => {
+    const html = renderToStaticMarkup(
+      PendingInheritanceClaimBanner({
+        relicId: 3,
+        claim: {
+          relicId: 3,
+          claimant: GUARDIAN_ADDR,
+          initiatedAt: 1700000000,
+          unlockAt: Math.floor(Date.now() / 1000) + 12 * 86_400,
+          active: true,
+        },
+        chainName: 'Base Sepolia',
+        onCancelClaim: () => {},
+      }),
+    );
+    expect(html).toContain('Pending handover claim on Archive #003');
+    expect(html).toContain('Cancel Inheritance Claim');
+    expect(html).toContain('Base Sepolia');
   });
 });

@@ -1411,6 +1411,7 @@ export class VerifiedZeroGBlob implements ZeroGBlobLike {
   private readonly size_: number;
   private readonly paddedSize_: number;
   private cachedTreePromise: Promise<VerifiedZeroGMerkleTree> | null = null;
+  lastCreateSubmissionError: Error | null = null;
 
   constructor(
     source: Uint8Array | File | globalThis.Blob,
@@ -1581,7 +1582,7 @@ export class VerifiedZeroGBlob implements ZeroGBlobLike {
     }
   }
 
-  private splitNodes(): number[] {
+  splitNodes(): number[] {
     const nodes: number[] = [];
     const [initialPadded, chunksNextPow2] = computeZeroGPaddedChunks(this.numChunks());
     let paddedChunks = initialPadded;
@@ -1596,49 +1597,119 @@ export class VerifiedZeroGBlob implements ZeroGBlobLike {
     return nodes;
   }
 
+  async createNode(
+    offset: number,
+    chunks: number,
+  ): Promise<[ZeroGSubmissionNode | null, Error | null]> {
+    const batch = chunks > ZEROG_SEGMENT_MAX_CHUNKS ? ZEROG_SEGMENT_MAX_CHUNKS : chunks;
+    return this.createSegmentNode(
+      offset,
+      ZEROG_CHUNK_SIZE * batch,
+      ZEROG_CHUNK_SIZE * chunks,
+    );
+  }
+
+  async createSegmentNode(
+    offset: number,
+    batch: number,
+    size: number,
+  ): Promise<[ZeroGSubmissionNode | null, Error | null]> {
+    const iter = this.iterateWithOffsetAndBatch(offset, batch, true);
+    const tree = new VerifiedZeroGMerkleTree();
+    for (let i = 0; i < size; ) {
+      const [ok, err] = await iter.next();
+      if (err !== null) {
+        return [null, err];
+      }
+      if (!ok) {
+        break;
+      }
+      const current = iter.current();
+      const segRoot = VerifiedZeroGBlob.segmentRoot(current);
+      tree.addLeafByHash(segRoot);
+      i += current.byteLength;
+    }
+    if (tree.build() === null || tree.rootHash() === null) {
+      return [null, new Error(`Failed to build submission subtree at offset=${offset} size=${size}`)];
+    }
+    const numChunks = size / ZEROG_CHUNK_SIZE;
+    return [
+      {
+        root: tree.rootHash() as `0x${string}`,
+        height: Math.log2(numChunks),
+      },
+      null,
+    ];
+  }
+
+  private failCreateSubmission(err: Error): [null, Error] {
+    this.lastCreateSubmissionError = err;
+    console.error('[Quiet Monument · 0G] VerifiedZeroGBlob.createSubmission failed:', err);
+    return [null, err];
+  }
+
   async createSubmission(
     tags: string,
     submitter: string = ZEROG_ZERO_ADDRESS,
   ): Promise<[ZeroGSubmission | null, Error | null]> {
+    this.lastCreateSubmissionError = null;
     try {
       const [tree, treeErr] = await this.merkleTree();
       if (treeErr !== null || tree === null) {
-        return [null, treeErr ?? new Error('Merkle tree unavailable')];
+        return this.failCreateSubmission(treeErr ?? new Error('Merkle tree unavailable'));
       }
       const nodeChunkCounts = this.splitNodes();
       const nodes: ZeroGSubmissionNode[] = [];
-      let leafCursor = 0;
+      let offsetBytes = 0;
+
       for (const chunks of nodeChunkCounts) {
-        const segCount = zeroGNumSplits(chunks, ZEROG_SEGMENT_MAX_CHUNKS);
-        const subTree = new VerifiedZeroGMerkleTree();
-        for (let i = 0; i < segCount; i += 1) {
-          const leaf = tree.leaves[leafCursor + i];
-          if (leaf === undefined) {
-            return [null, new Error('Submission segment index out of range')];
+        if (chunks >= ZEROG_SEGMENT_MAX_CHUNKS && offsetBytes % ZEROG_SEGMENT_SIZE === 0) {
+          // Fast path: full-segment-aligned power-of-2 subtrees reuse the already-hashed segment leaves.
+          const startLeaf = offsetBytes / ZEROG_SEGMENT_SIZE;
+          const segCount = chunks / ZEROG_SEGMENT_MAX_CHUNKS;
+          const subTree = new VerifiedZeroGMerkleTree();
+          for (let i = 0; i < segCount; i += 1) {
+            const leaf = tree.leaves[startLeaf + i];
+            if (leaf === undefined) {
+              return this.failCreateSubmission(
+                new Error(
+                  `Submission segment index out of range (startLeaf=${startLeaf}, segCount=${segCount}, leaves=${tree.leaves.length})`,
+                ),
+              );
+            }
+            subTree.addLeafByHash(leaf.hash);
           }
-          subTree.addLeafByHash(leaf.hash);
+          subTree.build();
+          const subRoot = subTree.rootHash();
+          if (subRoot === null) {
+            return this.failCreateSubmission(new Error('Failed to build submission subtree'));
+          }
+          nodes.push({
+            root: subRoot as `0x${string}`,
+            height: Math.log2(chunks),
+          });
+        } else {
+          // Sub-segment nodes (< 1024 chunks) may share a single trailing/only segment, so hash
+          // each power-of-2 chunk slice directly via `createNode` matching SDK `AbstractFile`.
+          const [node, nodeErr] = await this.createNode(offsetBytes, chunks);
+          if (nodeErr !== null || node === null) {
+            return this.failCreateSubmission(
+              nodeErr ?? new Error(`Failed to build sub-segment node (offset=${offsetBytes}, chunks=${chunks})`),
+            );
+          }
+          nodes.push(node);
         }
-        subTree.build();
-        const subRoot = subTree.rootHash();
-        if (subRoot === null) {
-          return [null, new Error('Failed to build submission subtree')];
-        }
-        nodes.push({
-          root: subRoot as `0x${string}`,
-          height: Math.log2(chunks),
-        });
-        leafCursor += segCount;
+        offsetBytes += chunks * ZEROG_CHUNK_SIZE;
       }
 
       const submissionDigest = computeZeroGSubmissionRoot(nodes);
       const treeDigest = (tree.rootHash() ?? '').toLowerCase();
       if (submissionDigest.toLowerCase() !== treeDigest) {
-        return [
-          null,
+        return this.failCreateSubmission(
           new Error(
             `0G Merkle root mismatch: tree=${treeDigest} vs submission=${submissionDigest}`,
           ),
-        ];
+        );
       }
 
       return [
@@ -1653,7 +1724,7 @@ export class VerifiedZeroGBlob implements ZeroGBlobLike {
         null,
       ];
     } catch (err) {
-      return [null, err instanceof Error ? err : new Error(String(err))];
+      return this.failCreateSubmission(err instanceof Error ? err : new Error(String(err)));
     }
   }
 }
@@ -2763,6 +2834,26 @@ export class ZeroGStorageAdapter implements ZeroGMirrorAdapter {
 
         if (uploadErr === null) {
           break;
+        }
+
+        // Preserve the real inner createSubmission error when SDK Uploader.uploadFile swallows it
+        // into an opaque `new Error('Failed to create submission')`.
+        if (
+          /Failed to create submission/i.test(uploadErr.message) &&
+          zgBlob instanceof VerifiedZeroGBlob &&
+          zgBlob.lastCreateSubmissionError !== null
+        ) {
+          const inner = zgBlob.lastCreateSubmissionError;
+          const innerDetail = extractZeroGTechnicalDetail(inner) ?? inner.message;
+          throw mapZeroGUploadError(
+            new ZeroGMirrorError(
+              'Could not prepare the backup submission for 0G Storage. Your primary monument remains safely sealed.',
+              `Failed to create submission: ${innerDetail}`,
+              { cause: inner },
+            ),
+            this.zeroGMode,
+            this.chainName,
+          );
         }
 
         // If resuming an already-paid rootHash and the SDK tried to submit a duplicate Flow tx

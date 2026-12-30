@@ -214,8 +214,8 @@ export function SealingDesk() {
   const isSyncingMirrorRef = useRef(false);
   const switchToZeroGChainRef = useRef(session.switchToZeroGChain);
   switchToZeroGChainRef.current = session.switchToZeroGChain;
-  const switchToBaseSepoliaRef = useRef(session.switchToBaseSepolia);
-  switchToBaseSepoliaRef.current = session.switchToBaseSepolia;
+  const switchToRegistryChainRef = useRef(session.switchToRegistryChain);
+  switchToRegistryChainRef.current = session.switchToRegistryChain;
   const getEip1193ProviderRef = useRef(session.getEip1193Provider);
   getEip1193ProviderRef.current = session.getEip1193Provider;
   const activeAddressRef = useRef(session.activeAddress);
@@ -426,7 +426,7 @@ export function SealingDesk() {
     try {
       let provider: Eip1193Provider | undefined;
       if (!session.isOnTargetChain) {
-        const switched = await session.switchToBaseSepolia();
+        const switched = await session.switchToRegistryChain();
         if (switched !== undefined) {
           provider = switched;
         }
@@ -468,9 +468,9 @@ export function SealingDesk() {
     setSealingError(null);
     setIsSwitchingChain(true);
     try {
-      await session.switchToBaseSepolia();
+      await session.switchToRegistryChain();
     } catch (err) {
-      setSealingError(formatKeeperProviderError(err));
+      setSealingError(formatKeeperProviderError(err, networkConfig.chainName));
     } finally {
       setIsSwitchingChain(false);
     }
@@ -540,7 +540,7 @@ export function SealingDesk() {
         let switchedProvider: Eip1193Provider | undefined;
         if (!session.isOnTargetChain) {
           setSealingStep('awaiting-signature');
-          const switched = await session.switchToBaseSepolia();
+          const switched = await session.switchToRegistryChain();
           if (switched !== undefined) {
             switchedProvider = switched;
           }
@@ -548,7 +548,11 @@ export function SealingDesk() {
         const provider = switchedProvider ?? (await session.getEip1193Provider());
         signer = { account: session.activeAddress, provider };
         try {
-          validateOptionalSuccessorAddress(successorInput, session.activeAddress);
+          validateOptionalSuccessorAddress(
+            successorInput,
+            session.activeAddress,
+            registry.registryAddress,
+          );
         } catch (valErr) {
           const msg =
             valErr instanceof Error ? valErr.message : 'Invalid Trusted Successor address.';
@@ -557,7 +561,11 @@ export function SealingDesk() {
         }
       } else {
         try {
-          validateOptionalSuccessorAddress(successorInput, await registry.getKeeperAddress());
+          validateOptionalSuccessorAddress(
+            successorInput,
+            await registry.getKeeperAddress(),
+            registry.registryAddress,
+          );
         } catch (valErr) {
           const msg =
             valErr instanceof Error ? valErr.message : 'Invalid Trusted Successor address.';
@@ -715,7 +723,7 @@ export function SealingDesk() {
         primaryUri: targetPrimaryUri,
         expectedContentHash: targetContentHash,
         switchToZeroG: () => switchToZeroGChainRef.current(),
-        switchToBase: () => switchToBaseSepoliaRef.current(),
+        switchToBase: () => switchToRegistryChainRef.current(),
         getSigner: async (verifiedProvider?: Eip1193Provider) => {
           const account = activeAddressRef.current;
           if (account === null) {
@@ -791,7 +799,7 @@ export function SealingDesk() {
           );
         } else {
           setMirrorSyncError(
-            'Could not return your account to Base Sepolia to record the backup pointer. Your primary monument remains safely sealed.',
+            `Could not return your account to ${networkConfig.chainName} to record the backup pointer. Your primary monument remains safely sealed.`,
           );
         }
       } else if (err instanceof ZeroGMirrorError) {
@@ -830,7 +838,7 @@ export function SealingDesk() {
       case 'resuming-0g':
         return 'Resuming backup upload (no extra 0G fee needed)...';
       case 'switching-base':
-        return 'Returning to Base Sepolia...';
+        return `Returning to ${networkConfig.chainName}...`;
       case 'updating-registry':
         return 'Recording mirror pointer in Deed...';
       default:
@@ -1054,7 +1062,7 @@ export function SealingDesk() {
         : `Uploading encrypted archive to Arweave (${uploadProgressPct}%)...`;
     }
     if (sealingStep === 'confirming-deed') {
-      return 'Confirming Deed on Base Sepolia...';
+      return `Confirming Deed on ${networkConfig.chainName}...`;
     }
     return registry.isSandbox ? 'Sealing Monument...' : 'Waiting for Keeper confirmation...';
   })();
@@ -1320,7 +1328,7 @@ export function SealingDesk() {
                   <p className="font-body text-[14px] text-[#5A5247] text-pretty">
                     Keeper sign-in requires <code className="font-label">VITE_PRIVY_APP_ID</code>{' '}
                     to be set in <code className="font-label">apps/web/.env</code> before sealing on
-                    Base Sepolia.
+                    {networkConfig.chainName}.
                   </p>
                 ) : !session.ready ? (
                   <p className="font-body text-[14px] text-[#5A5247]">
@@ -1361,7 +1369,7 @@ export function SealingDesk() {
                             onClick={() => void handleSwitchToBaseSepolia()}
                             className="font-body text-[13px] font-medium px-3 py-1 rounded-full bg-[#FFF1C2] text-[#5C4400] border border-[#E5D395] hover:bg-[#F7E5A8] transition-colors cursor-pointer"
                           >
-                            {isSwitchingChain ? 'Switching...' : 'Switch to Base Sepolia'}
+                            {isSwitchingChain ? 'Switching...' : `Switch to ${networkConfig.chainName}`}
                           </button>
                         )}
                         <button
@@ -1468,7 +1476,7 @@ export function SealingDesk() {
                             ? `~${formatApproxEthAmount(storageEstimate.estimatedEthWei)} ${
                                 networkConfig.arweaveMode === 'turbo-sandbox' ||
                                 networkConfig.mode === 'base-sepolia'
-                                  ? 'Base Sepolia ETH'
+                                  ? `${networkConfig.chainName} ETH`
                                   : 'Base ETH'
                               }`
                             : 'deposit required'}

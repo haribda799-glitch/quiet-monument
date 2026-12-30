@@ -34,7 +34,7 @@ export interface DraftPhotoAsset extends DraftMediaAsset {
 export interface DraftSealedMeta {
   relicId: number;
   edition: number;
-  status: 'ACTIVE' | 'SEALED';
+  status: 'ACTIVE' | 'SEALED' | 'REVOKED';
   primaryUri: string;
   primaryGatewayUrl?: string;
   mirrorUri: string;
@@ -399,10 +399,17 @@ export async function restoreDraftFromOpenedRelic(params: {
       ? new Date(params.record.updatedAt * 1000).toISOString()
       : params.manifest.relic_meta.created_at_iso || new Date().toISOString();
 
+  const status: DraftSealedMeta['status'] =
+    params.record.status === 2
+      ? 'SEALED'
+      : params.record.status === 3
+        ? 'REVOKED'
+        : 'ACTIVE';
+
   const sealedMeta: DraftSealedMeta = {
     relicId: params.record.relicId,
     edition: params.record.edition,
-    status: params.record.status === 2 ? 'SEALED' : 'ACTIVE',
+    status,
     primaryUri: params.record.primaryUri,
     ...(params.primaryGatewayUrl !== undefined
       ? { primaryGatewayUrl: params.primaryGatewayUrl }

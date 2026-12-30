@@ -1,11 +1,17 @@
 import { defineChain, type Chain } from 'viem';
+import { base, baseSepolia } from 'viem/chains';
 
 export const BASE_SEPOLIA_CHAIN_ID = 84532 as const;
 export const BASE_SEPOLIA_CHAIN_ID_HEX = '0x14a34' as const;
 export const DEFAULT_BASE_SEPOLIA_RPC_URL = 'https://sepolia.base.org' as const;
 export const BASE_SEPOLIA_EXPLORER_URL = 'https://sepolia.basescan.org' as const;
 export const DEFAULT_BASE_SEPOLIA_REGISTRY_ADDRESS =
-  '0xBD1589A71e4262d6A8B8BB5d6bC202205117AE2e' as const;
+  '0x40F12D8EBE4Fd32F665Db316170E0D0e8C013B11' as const;
+
+export const BASE_MAINNET_CHAIN_ID = 8453 as const;
+export const BASE_MAINNET_CHAIN_ID_HEX = '0x2105' as const;
+export const DEFAULT_BASE_MAINNET_RPC_URL = 'https://mainnet.base.org' as const;
+export const BASE_MAINNET_EXPLORER_URL = 'https://basescan.org' as const;
 
 export const TURBO_SANDBOX_UPLOAD_URL = 'https://upload.services.ar-io.dev' as const;
 export const TURBO_SANDBOX_PAYMENT_URL = 'https://payment.services.ar-io.dev' as const;
@@ -64,15 +70,16 @@ export const zeroGMainnetChain = defineChain({
   },
 });
 
-export type RegistryMode = 'sandbox' | 'base-sepolia';
+export type RegistryMode = 'sandbox' | 'base-sepolia' | 'base';
 export type ArweaveMode = 'sandbox' | 'turbo-sandbox' | 'turbo-mainnet';
 export type ZeroGMode = 'sandbox' | 'galileo' | 'mainnet';
 
 export interface NetworkConfig {
   readonly mode: RegistryMode;
-  readonly chainId: typeof BASE_SEPOLIA_CHAIN_ID;
-  readonly chainIdHex: typeof BASE_SEPOLIA_CHAIN_ID_HEX;
-  readonly chainName: 'Base Sepolia';
+  readonly isTestnet: boolean;
+  readonly chainId: typeof BASE_SEPOLIA_CHAIN_ID | typeof BASE_MAINNET_CHAIN_ID;
+  readonly chainIdHex: typeof BASE_SEPOLIA_CHAIN_ID_HEX | typeof BASE_MAINNET_CHAIN_ID_HEX;
+  readonly chainName: 'Base Sepolia' | 'Base';
   readonly rpcUrl: string;
   readonly registryAddress: `0x${string}` | null;
   readonly explorerBaseUrl: string;
@@ -98,6 +105,8 @@ export interface RawNetworkEnv {
   readonly MODE?: string;
   readonly VITE_REGISTRY_MODE?: string;
   readonly VITE_BASE_SEPOLIA_RPC_URL?: string;
+  readonly VITE_BASE_RPC_URL?: string;
+  readonly VITE_BASE_EXPLORER_URL?: string;
   readonly VITE_REGISTRY_ADDRESS?: string;
   readonly VITE_PRIVY_APP_ID?: string;
   readonly VITE_ARWEAVE_MODE?: string;
@@ -217,11 +226,9 @@ function dedupeGateways(gateways: readonly string[]): readonly string[] {
 }
 
 export function resolveNetworkConfig(rawEnv: RawNetworkEnv = import.meta.env): NetworkConfig {
-  const rpcCandidate = rawEnv.VITE_BASE_SEPOLIA_RPC_URL?.trim();
-  const rpcUrl =
-    rpcCandidate !== undefined && rpcCandidate.length > 0
-      ? rpcCandidate
-      : DEFAULT_BASE_SEPOLIA_RPC_URL;
+  const sepoliaRpcCandidate = rawEnv.VITE_BASE_SEPOLIA_RPC_URL?.trim();
+  const baseRpcCandidate = rawEnv.VITE_BASE_RPC_URL?.trim();
+  const explorerCandidate = rawEnv.VITE_BASE_EXPLORER_URL?.trim();
 
   const addressCandidate = rawEnv.VITE_REGISTRY_ADDRESS?.trim();
   const hasValidAddress =
@@ -293,15 +300,66 @@ export function resolveNetworkConfig(rawEnv: RawNetworkEnv = import.meta.env): N
     zeroGMode,
   );
 
-  if (rawEnv.MODE === 'test' || requestedRegistryMode !== 'base-sepolia' || !hasValidAddress) {
+  const sepoliaRpcUrl =
+    sepoliaRpcCandidate !== undefined && sepoliaRpcCandidate.length > 0
+      ? sepoliaRpcCandidate
+      : DEFAULT_BASE_SEPOLIA_RPC_URL;
+  const sepoliaExplorerUrl =
+    explorerCandidate !== undefined && explorerCandidate.length > 0
+      ? stripTrailingSlashes(explorerCandidate)
+      : BASE_SEPOLIA_EXPLORER_URL;
+
+  const isLiveBaseMainnet =
+    rawEnv.MODE !== 'test' && requestedRegistryMode === 'base' && hasValidAddress;
+  const isLiveBaseSepolia =
+    rawEnv.MODE !== 'test' && requestedRegistryMode === 'base-sepolia' && hasValidAddress;
+
+  if (isLiveBaseMainnet) {
+    const rpcUrl =
+      baseRpcCandidate !== undefined && baseRpcCandidate.length > 0
+        ? baseRpcCandidate
+        : DEFAULT_BASE_MAINNET_RPC_URL;
+    const explorerBaseUrl =
+      explorerCandidate !== undefined && explorerCandidate.length > 0
+        ? stripTrailingSlashes(explorerCandidate)
+        : BASE_MAINNET_EXPLORER_URL;
+
+    return {
+      mode: 'base',
+      isTestnet: false,
+      chainId: BASE_MAINNET_CHAIN_ID,
+      chainIdHex: BASE_MAINNET_CHAIN_ID_HEX,
+      chainName: 'Base',
+      rpcUrl,
+      registryAddress: addressCandidate as `0x${string}`,
+      explorerBaseUrl,
+      privyAppId,
+      arweaveMode,
+      arweaveGatewayUrl,
+      arweaveFallbackGateways,
+      turboUploadUrl,
+      turboPaymentUrl,
+      turboToken: DEFAULT_TURBO_TOKEN,
+      zeroGMode,
+      zeroGChainId,
+      zeroGChainName,
+      zeroGRpcUrl,
+      zeroGIndexerUrl,
+      zeroGExplorerUrl,
+      zeroGMaxPriorityFeeGwei,
+    };
+  }
+
+  if (!isLiveBaseSepolia) {
     return {
       mode: 'sandbox',
+      isTestnet: true,
       chainId: BASE_SEPOLIA_CHAIN_ID,
       chainIdHex: BASE_SEPOLIA_CHAIN_ID_HEX,
       chainName: 'Base Sepolia',
-      rpcUrl,
+      rpcUrl: sepoliaRpcUrl,
       registryAddress: null,
-      explorerBaseUrl: BASE_SEPOLIA_EXPLORER_URL,
+      explorerBaseUrl: sepoliaExplorerUrl,
       privyAppId,
       arweaveMode,
       arweaveGatewayUrl,
@@ -321,12 +379,13 @@ export function resolveNetworkConfig(rawEnv: RawNetworkEnv = import.meta.env): N
 
   return {
     mode: 'base-sepolia',
+    isTestnet: true,
     chainId: BASE_SEPOLIA_CHAIN_ID,
     chainIdHex: BASE_SEPOLIA_CHAIN_ID_HEX,
     chainName: 'Base Sepolia',
-    rpcUrl,
+    rpcUrl: sepoliaRpcUrl,
     registryAddress: addressCandidate as `0x${string}`,
-    explorerBaseUrl: BASE_SEPOLIA_EXPLORER_URL,
+    explorerBaseUrl: sepoliaExplorerUrl,
     privyAppId,
     arweaveMode,
     arweaveGatewayUrl,
@@ -346,6 +405,31 @@ export function resolveNetworkConfig(rawEnv: RawNetworkEnv = import.meta.env): N
 
 export function getActiveNetworkConfig(): NetworkConfig {
   return resolveNetworkConfig();
+}
+
+export function getActiveRegistryChain(
+  config: NetworkConfig = getActiveNetworkConfig(),
+): Chain {
+  const defaultChain = config.mode === 'base' ? base : baseSepolia;
+  const defaultRpc = defaultChain.rpcUrls.default.http[0];
+  const defaultExplorer = defaultChain.blockExplorers.default.url;
+
+  if (config.rpcUrl === defaultRpc && config.explorerBaseUrl === defaultExplorer) {
+    return defaultChain;
+  }
+
+  return defineChain({
+    id: config.chainId,
+    name: config.chainName,
+    nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+    rpcUrls: {
+      default: { http: [config.rpcUrl] },
+    },
+    blockExplorers: {
+      default: { name: defaultChain.blockExplorers.default.name, url: config.explorerBaseUrl },
+    },
+    testnet: config.isTestnet,
+  });
 }
 
 export function getActiveZeroGChain(config: NetworkConfig = getActiveNetworkConfig()): Chain {
@@ -396,7 +480,7 @@ export function buildArweaveGatewayUrl(
 
 export function buildTxExplorerUrl(
   txHash: string,
-  explorerBaseUrl: string = BASE_SEPOLIA_EXPLORER_URL,
+  explorerBaseUrl: string = getActiveNetworkConfig().explorerBaseUrl,
 ): string {
   const base = explorerBaseUrl.replace(/\/+$/, '');
   return `${base}/tx/${txHash}`;
@@ -404,7 +488,7 @@ export function buildTxExplorerUrl(
 
 export function buildAddressExplorerUrl(
   address: string,
-  explorerBaseUrl: string = BASE_SEPOLIA_EXPLORER_URL,
+  explorerBaseUrl: string = getActiveNetworkConfig().explorerBaseUrl,
 ): string {
   const base = explorerBaseUrl.replace(/\/+$/, '');
   return `${base}/address/${address}`;

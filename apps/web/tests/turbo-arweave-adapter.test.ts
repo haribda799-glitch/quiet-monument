@@ -96,8 +96,23 @@ function makeMockRegistry(): RelicRegistryAdapter {
     async getRelic(relicId) {
       return store.get(relicId) ?? null;
     },
+    async getRelics(ids) {
+      return ids.map((id) => store.get(id) ?? null);
+    },
     async getKeeperRelics() {
       return Array.from(store.keys()).sort((a, b) => a - b);
+    },
+    async getGuardianRelics() {
+      return [];
+    },
+    async getClaim() {
+      return null;
+    },
+    async getClaims(ids) {
+      return ids.map(() => null);
+    },
+    async getPendingKeeper() {
+      return ZERO_ADDRESS;
     },
     async createRelic(params) {
       const relicId = nextId++;
@@ -158,6 +173,33 @@ function makeMockRegistry(): RelicRegistryAdapter {
       };
       store.set(relicId, updated);
       return { record: updated, txHash: SAMPLE_TX_HASH };
+    },
+    async revokeRelic() {
+      throw new Error('not implemented');
+    },
+    async setCoGuardian() {
+      throw new Error('not implemented');
+    },
+    async renounceCoGuardian() {
+      throw new Error('not implemented');
+    },
+    async offerKeepership() {
+      throw new Error('not implemented');
+    },
+    async cancelKeepershipOffer() {
+      throw new Error('not implemented');
+    },
+    async acceptKeepership() {
+      throw new Error('not implemented');
+    },
+    async initiateInheritance() {
+      throw new Error('not implemented');
+    },
+    async cancelInheritance() {
+      throw new Error('not implemented');
+    },
+    async finalizeInheritance() {
+      throw new Error('not implemented');
     },
   };
 }

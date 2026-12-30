@@ -1,0 +1,1 @@
+import{de as e}from"./index-DOzgZyN6.js";import{an as n}from"./KeeperAuthProvider-BDSSsoHf.js";const i=({value:o,onChange:l,"aria-label":r})=>e.jsx("select",{value:o,onChange:l,"aria-label":r,children:n.map((a=>e.jsxs("option",{value:a.code,children:[a.code," +",a.callCode]},a.code)))});export{i as r};

@@ -1,0 +1,1 @@
+import{de as s}from"./index-DOzgZyN6.js";import{al as t,ae as a,am as e}from"./KeeperAuthProvider-BDSSsoHf.js";import{W as i}from"./wallet-B5RJgNlS.js";const n=({onClick:o,text:r})=>s.jsxs(t,{onClick:o,children:[s.jsx(a,{children:s.jsx(i,{})}),s.jsx(e,{children:r})]});export{n as l};

@@ -893,7 +893,7 @@ export function SealingDesk() {
               type="button"
               disabled={isSyncingMirror}
               onClick={() => void handleSyncZeroGMirror()}
-              className="qm-btn-secondary shrink-0 inline-flex items-center gap-2 rounded-full px-5 disabled:opacity-70 cursor-pointer disabled:cursor-wait"
+              className="qm-btn-secondary w-full sm:w-auto shrink-0 inline-flex items-center gap-2 rounded-full px-5 disabled:opacity-70 cursor-pointer disabled:cursor-wait"
             >
               {isSyncingMirror && <MirrorSpinner />}
               <span>{mirrorSyncButtonLabel}</span>
@@ -1087,8 +1087,8 @@ export function SealingDesk() {
       <TestnetBanner isSandbox={registry.isSandbox} arweaveMode={networkConfig.arweaveMode} />
 
       {/* Clean single-row header with 3-step progress indicator */}
-      <header className="relative z-20 w-full min-h-[64px] bg-[#FBF9F4] border-b border-[#D9D0BE] px-4 sm:px-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+      <header className="relative z-20 w-full min-h-[64px] bg-[#FBF9F4] border-b border-[#D9D0BE] px-4 sm:px-6 py-3 sm:py-0 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 min-w-0">
           <AppLink
             to="/"
             className="font-display wordmark-serif text-[#1C1A17] hover:text-[#7A4E2D] transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D]"
@@ -1096,7 +1096,7 @@ export function SealingDesk() {
             Quiet Monument
           </AppLink>
 
-          <nav aria-label="Sealing progress" className="flex items-center gap-2 font-body text-[14px]">
+          <nav aria-label="Sealing progress" className="flex flex-wrap items-center gap-x-2 gap-y-1 font-body text-[13px] sm:text-[14px]">
             <AppLink
               to={backHref}
               className="text-[#5A5247] hover:text-[#1C1A17] transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D]"
@@ -1129,9 +1129,9 @@ export function SealingDesk() {
         </span>
       </header>
 
-      <main className="relative z-10 w-full max-w-[700px] mx-auto flex-1 flex flex-col gap-6 px-5 sm:px-6 py-10 pb-20">
+      <main className="relative z-10 w-full max-w-[700px] mx-auto flex-1 flex flex-col gap-6 px-4 sm:px-6 py-7 sm:py-10 pb-20 min-w-0">
         <div className="flex flex-col gap-1.5">
-          <h1 className="font-display text-[36px] sm:text-[42px] leading-tight tracking-[-0.015em] text-[#1C1A17] text-balance">
+          <h1 className="font-display text-[32px] sm:text-[42px] leading-tight tracking-[-0.015em] text-[#1C1A17] text-balance">
             Review &amp; Seal
           </h1>
           <p className="font-body text-[15px] text-[#5A5247] text-pretty">
@@ -1159,10 +1159,10 @@ export function SealingDesk() {
             {/* 1. Monument Summary Card */}
             <section
               aria-label="Monument summary"
-              className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-5 flex items-center gap-5"
+              className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-4 sm:p-5 flex items-start sm:items-center gap-4 sm:gap-5 min-w-0"
             >
               <div className="bg-[#F5F0E6] border border-[#D9D0BE] p-1.5 rounded-md shrink-0 shadow-[0_2px_10px_rgba(28,26,23,0.06)]">
-                <div className="w-[72px] h-[88px] overflow-hidden rounded-[2px] bg-[#EFEAE0]">
+                <div className="w-[64px] h-[80px] sm:w-[72px] sm:h-[88px] overflow-hidden rounded-[2px] bg-[#EFEAE0]">
                   {portraitUrl !== null && (
                     <img
                       src={portraitUrl}
@@ -1172,8 +1172,8 @@ export function SealingDesk() {
                   )}
                 </div>
               </div>
-              <div className="flex flex-col gap-1 min-w-0">
-                <p className="font-display text-[22px] leading-snug text-[#1C1A17] break-words">
+              <div className="flex flex-col gap-1 min-w-0 flex-1">
+                <p className="font-display text-[20px] sm:text-[22px] leading-snug text-[#1C1A17] break-words [overflow-wrap:anywhere]">
                   {draft.fullName || 'Untitled Monument'}
                 </p>
                 {(draft.birthDateDisplay || draft.deathDateDisplay) && (
@@ -1268,7 +1268,7 @@ export function SealingDesk() {
                   placeholder="0x... (optional recovery address)"
                   autoComplete="off"
                   spellCheck={false}
-                  className="qm-input font-label text-[14px]"
+                  className="qm-input font-label text-base sm:text-[14px]"
                 />
                 {successorError !== null && (
                   <p role="alert" className="flex items-start gap-1.5 text-[13px] text-[#8A2C17]">
@@ -1342,7 +1342,7 @@ export function SealingDesk() {
                     <button
                       type="button"
                       onClick={() => session.signIn()}
-                      className="qm-btn-secondary shrink-0 rounded-full px-5 cursor-pointer"
+                      className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-full px-5 cursor-pointer"
                     >
                       Sign in as Keeper
                     </button>
@@ -1428,7 +1428,7 @@ export function SealingDesk() {
                               onChange={(e) =>
                                 session.selectWallet(e.target.value as `0x${string}`)
                               }
-                              className="qm-select sm:w-auto font-label text-[13px] py-2 min-h-[40px]"
+                              className="qm-select sm:w-auto font-label text-base sm:text-[13px] py-2 min-h-[44px]"
                             >
                               {session.wallets.map((w) => (
                                 <option key={w.address} value={w.address}>
@@ -1491,7 +1491,7 @@ export function SealingDesk() {
                           type="button"
                           disabled={isFundingStorage}
                           onClick={() => void handleAddStorageCredit()}
-                          className="qm-btn-secondary shrink-0 rounded-full px-5 disabled:opacity-55 cursor-pointer"
+                          className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-full px-5 disabled:opacity-55 cursor-pointer"
                         >
                           {isFundingStorage ? 'Adding Credit...' : 'Add Storage Credit'}
                         </button>
@@ -1568,7 +1568,7 @@ export function SealingDesk() {
                         placeholder="Paste Recovery Key or full Family Pass link"
                         autoComplete="off"
                         spellCheck={false}
-                        className="qm-input font-label text-[14px]"
+                        className="qm-input font-label text-base sm:text-[14px]"
                       />
                       <span className="font-body text-[13px] text-[#5A5247]">
                         Your key is used only in memory on this device and never saved to disk or
@@ -1650,7 +1650,7 @@ export function SealingDesk() {
                     type="button"
                     disabled={!canIssueDeed}
                     onClick={() => void handleIssueDeed()}
-                    className="qm-btn-primary shrink-0 rounded-full px-6 disabled:opacity-45 disabled:cursor-not-allowed enabled:cursor-pointer"
+                    className="qm-btn-primary w-full sm:w-auto shrink-0 rounded-full px-6 disabled:opacity-45 disabled:cursor-not-allowed enabled:cursor-pointer"
                   >
                     {sealingButtonLabel}
                   </button>
@@ -1797,7 +1797,7 @@ export function SealingDesk() {
                   )}
 
                   {/* Printable A4 Family Relic Passport Preview Card */}
-                  <div className="bg-[#FBF9F4] border border-[#D9D0BE] passport-card-shadow rounded-xl p-6 flex flex-col gap-5">
+                  <div className="bg-[#FBF9F4] border border-[#D9D0BE] passport-card-shadow rounded-xl p-4 sm:p-6 flex flex-col gap-5 min-w-0">
                     <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-6">
                       <div className="flex flex-col gap-4 flex-1 min-w-0">
                         <div className="flex flex-col gap-1">
@@ -1894,7 +1894,7 @@ export function SealingDesk() {
                         Save your PDF Passport before leaving this screen — the Recovery Key is
                         never stored on a server.
                       </p>
-                      <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                         <button
                           type="button"
                           onClick={() =>
@@ -1904,7 +1904,7 @@ export function SealingDesk() {
                               'application/octet-stream',
                             )
                           }
-                          className="qm-btn-secondary rounded-full px-5 cursor-pointer"
+                          className="qm-btn-secondary w-full sm:w-auto rounded-full px-5 cursor-pointer"
                         >
                           Download Encrypted Archive (.relic.enc)
                         </button>
@@ -1913,7 +1913,7 @@ export function SealingDesk() {
                           type="button"
                           disabled={isGeneratingPdf}
                           onClick={() => void handleDownloadPassportPdf()}
-                          className="qm-btn-primary rounded-full px-6 disabled:opacity-55 cursor-pointer"
+                          className="qm-btn-primary w-full sm:w-auto rounded-full px-6 disabled:opacity-55 cursor-pointer"
                         >
                           {isGeneratingPdf
                             ? 'Preparing Passport PDF...'
@@ -1924,7 +1924,7 @@ export function SealingDesk() {
                   </div>
 
                   {/* Family Pass Link Box */}
-                  <div className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-6 flex flex-col gap-3">
+                  <div className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-4 sm:p-6 flex flex-col gap-3 min-w-0">
                     <span className="font-body text-[14px] font-medium text-[#1C1A17]">
                       Family Pass link
                     </span>
@@ -1934,17 +1934,17 @@ export function SealingDesk() {
                         readOnly
                         value={sealedResult.familyPassUrl}
                         aria-label="Private Family Pass link"
-                        className="qm-input flex-1 font-label text-[13px]"
+                        className="qm-input flex-1 font-label text-base sm:text-[13px]"
                       />
                       <button
                         type="button"
                         onClick={() => void handleCopyFamilyPassLink()}
-                        className="qm-btn-secondary shrink-0 rounded-full px-5 cursor-pointer"
+                        className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-full px-5 cursor-pointer"
                       >
                         {copiedLink ? 'Copied for Family Chat' : 'Copy Link for Family Chat'}
                       </button>
                     </div>
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
                       <p className="font-body text-[14px] text-[#5A5247]">
                         Keep this link like a key to your home.
                       </p>
@@ -1952,7 +1952,7 @@ export function SealingDesk() {
                         href={sealedResult.familyPassUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="qm-btn-secondary rounded-full px-5"
+                        className="qm-btn-secondary w-full sm:w-auto rounded-full px-5"
                       >
                         Open Monument
                       </a>
@@ -1980,12 +1980,12 @@ export function SealingDesk() {
                       Edition {draft.sealedMeta.edition + 1} above.
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#D9D0BE]">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#D9D0BE]">
                     <button
                       type="button"
                       disabled={isDownloadingSavedEnc}
                       onClick={() => void handleDownloadSavedArchive()}
-                      className="qm-btn-secondary rounded-full px-5 disabled:opacity-55 cursor-pointer"
+                      className="qm-btn-secondary w-full sm:w-auto rounded-full px-5 disabled:opacity-55 cursor-pointer"
                     >
                       {isDownloadingSavedEnc
                         ? 'Preparing Archive...'

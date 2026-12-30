@@ -85,15 +85,15 @@ export function ArchivalDrawer({
       {/* Right slide-over archival paper sheet */}
       <aside className="relative z-50 w-full max-w-[540px] h-[100dvh] max-h-[100dvh] bg-archival-sheet border-l border-archival-rule drawer-sheet-shadow flex flex-col overflow-hidden">
         {/* Non-scrolling top tab header */}
-        <header className="shrink-0 flex items-center justify-between border-b border-archival-rule px-6 sm:px-8 pt-6 pb-4 gap-gutter-md">
+        <header className="shrink-0 flex items-center justify-between border-b border-archival-rule px-4 sm:px-8 pt-4 sm:pt-6 pb-3 sm:pb-4 gap-3">
           <nav
             aria-label="Sheet sections"
-            className="flex flex-wrap items-center gap-gutter-sm text-light-on-surface-variant"
+            className="flex flex-wrap items-center gap-x-2.5 gap-y-1 sm:gap-gutter-sm text-light-on-surface-variant min-w-0"
           >
             {visibleTabs.map((tab, index) => {
               const isActive = tab.id === resolvedTab;
               return (
-                <span key={tab.id} className="inline-flex items-center gap-gutter-sm">
+                <span key={tab.id} className="inline-flex items-center gap-2.5 sm:gap-gutter-sm">
                   {index > 0 && (
                     <span aria-hidden="true" className="font-body text-body-md">
                       ·
@@ -103,7 +103,7 @@ export function ArchivalDrawer({
                     type="button"
                     onClick={() => onSelectTab(tab.id)}
                     aria-current={isActive ? 'page' : undefined}
-                    className={`font-body text-body-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm cursor-pointer ${
+                    className={`inline-flex items-center min-h-[40px] font-body text-[14px] sm:text-body-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm cursor-pointer ${
                       isActive
                         ? 'text-light-on-surface underline underline-offset-4'
                         : 'text-light-on-surface-variant hover:text-light-on-surface'
@@ -119,14 +119,14 @@ export function ArchivalDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="font-body text-body-md text-light-on-surface-variant hover:text-light-on-surface transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm cursor-pointer"
+            className="inline-flex items-center min-h-[44px] px-1 font-body text-[14px] sm:text-body-md text-light-on-surface-variant hover:text-light-on-surface transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm cursor-pointer"
           >
             Close ×
           </button>
         </header>
 
         {/* Independently scrollable content body */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-6 sm:px-8 py-6">
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 py-5 sm:py-6">
           {resolvedTab === 'stories' && manifest.stories !== undefined && (
             <section className="flex flex-col">
               <p className="font-label text-label-sm uppercase text-light-on-surface-variant mb-gutter-lg">
@@ -141,16 +141,16 @@ export function ArchivalDrawer({
                       aria-hidden="true"
                     />
                   )}
-                  <article>
-                    <h2 className="font-display text-display-lg-mobile text-light-on-surface text-balance mb-gutter-xs">
+                  <article className="min-w-0">
+                    <h2 className="font-display text-[28px] leading-[34px] sm:text-display-lg-mobile text-light-on-surface text-balance break-words [overflow-wrap:anywhere] mb-gutter-xs">
                       {story.title}
                     </h2>
                     {story.period_display.trim().length > 0 && (
-                      <p className="font-label text-label-sm text-light-on-surface-variant mb-gutter-md">
+                      <p className="font-label text-label-sm text-light-on-surface-variant break-words mb-gutter-md">
                         {story.period_display}
                       </p>
                     )}
-                    <p className="font-headline editorial-prose text-light-on-surface text-pretty whitespace-pre-wrap">
+                    <p className="font-headline text-[17px] sm:editorial-prose leading-[1.7] text-light-on-surface text-pretty whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                       {story.text}
                     </p>
                   </article>
@@ -284,7 +284,7 @@ export function ArchivalDrawer({
                               rel="noopener noreferrer"
                               className="underline underline-offset-4 hover:text-light-primary transition-colors"
                             >
-                              Base Sepolia · {deed.registryAddress.slice(0, 6)}…
+                              {getActiveNetworkConfig().chainName} · {deed.registryAddress.slice(0, 6)}…
                               {deed.registryAddress.slice(-4)} ↗
                             </a>
                           </>
@@ -354,7 +354,7 @@ export function ArchivalDrawer({
                         <button
                           type="button"
                           onClick={onDownloadEncryptedArchive}
-                          className="inline-flex items-center justify-center border border-light-outline hover:border-light-on-surface-variant rounded-full px-gutter-md py-gutter-xs font-label text-label-sm text-light-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage cursor-pointer"
+                          className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center border border-light-outline hover:border-light-on-surface-variant rounded-full px-gutter-md py-2 font-label text-label-sm text-light-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage cursor-pointer"
                         >
                           Download Encrypted Archive (.relic.enc)
                         </button>
@@ -369,11 +369,11 @@ export function ArchivalDrawer({
 
         {/* Dedicated bottom footer — never clipped at viewport bottom */}
         {showCalendarButton && (
-          <footer className="shrink-0 border-t border-archival-rule px-6 sm:px-8 py-5 bg-archival-sheet flex items-center justify-between gap-gutter-md">
+          <footer className="shrink-0 border-t border-archival-rule px-4 sm:px-8 py-4 sm:py-5 bg-archival-sheet flex items-center justify-between gap-gutter-md">
             <button
               type="button"
               onClick={handleSaveDates}
-              className="inline-flex items-center gap-gutter-sm border border-light-outline hover:border-light-on-surface-variant rounded-full px-gutter-md py-gutter-sm text-light-on-surface transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage cursor-pointer"
+              className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-gutter-sm border border-light-outline hover:border-light-on-surface-variant rounded-full px-gutter-md py-2 text-light-on-surface transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage cursor-pointer"
             >
               <span className="font-label text-label-lg">
                 {icsSaved ? 'Remembrance dates ready' : 'Save Remembrance Dates (.ics)'}

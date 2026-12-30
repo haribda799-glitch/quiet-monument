@@ -299,28 +299,28 @@ export function RelicRouteView({ relicId }: RelicRouteViewProps) {
   const paddedArchiveId = /^\d+$/.test(relicId) ? relicId.padStart(3, '0') : relicId;
 
   return (
-    <SunlitCanvas className="px-gutter-lg sm:px-gutter-2xl py-gutter-lg">
-      <header className="relative z-10 w-full max-w-[820px] mx-auto flex items-center justify-between border-b border-[#D9D0BE] pb-gutter-md">
+    <SunlitCanvas className="px-4 sm:px-gutter-2xl py-gutter-md sm:py-gutter-lg">
+      <header className="relative z-10 w-full max-w-[820px] mx-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-[#D9D0BE] pb-gutter-sm sm:pb-gutter-md">
         <AppLink
           to="/"
-          className="font-display wordmark-serif text-[#1C1A17] hover:text-[#7A4E2D] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] rounded-sm"
+          className="font-display wordmark-serif text-[#1C1A17] hover:text-[#7A4E2D] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] rounded-sm py-1"
         >
           Quiet Monument
         </AppLink>
         <AppLink
           to="/example"
-          className="font-body text-[14px] text-[#5A5247] hover:text-[#1C1A17] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] rounded-sm"
+          className="inline-flex items-center min-h-[44px] font-body text-[14px] text-[#5A5247] hover:text-[#1C1A17] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] rounded-sm"
         >
           View Example Monument
         </AppLink>
       </header>
 
-      <main className="relative z-10 w-full max-w-[580px] mx-auto my-auto py-gutter-xl">
-        <div className="bg-[#FBF9F4] border border-[#D9D0BE] passport-card-shadow rounded-xl p-6 sm:p-9">
-          <p className="font-label text-[12px] tracking-[0.12em] uppercase text-[#7A4E2D] mb-2">
+      <main className="relative z-10 w-full max-w-[580px] mx-auto my-auto py-gutter-lg sm:py-gutter-xl">
+        <div className="bg-[#FBF9F4] border border-[#D9D0BE] passport-card-shadow rounded-xl p-5 sm:p-9 min-w-0">
+          <p className="font-label text-[12px] tracking-[0.12em] uppercase text-[#7A4E2D] mb-2 break-all">
             ARCHIVE NO. {paddedArchiveId}
           </p>
-          <h1 className="font-display text-[32px] leading-[38px] tracking-[-0.015em] text-[#1C1A17] mb-2.5">
+          <h1 className="font-display text-[28px] leading-[34px] sm:text-[32px] sm:leading-[38px] tracking-[-0.015em] text-[#1C1A17] mb-2.5">
             {autoResolving ? 'Opening Private Monument...' : 'Enter your Family Pass key'}
           </h1>
           <p className="font-body text-[15px] leading-relaxed text-[#5A5247] text-pretty mb-6">
@@ -362,32 +362,32 @@ export function RelicRouteView({ relicId }: RelicRouteViewProps) {
                   autoFocus={fragmentKey === null}
                   autoComplete="off"
                   spellCheck={false}
-                  className="qm-input font-label text-[14px] text-[#1C1A17]"
+                  className="qm-input font-label text-base sm:text-[14px] text-[#1C1A17]"
                 />
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
                 <button
                   type="submit"
                   disabled={isOpening}
-                  className="qm-btn-primary rounded-full px-6 disabled:opacity-60 cursor-pointer disabled:cursor-wait"
+                  className="qm-btn-primary w-full sm:w-auto rounded-full px-6 disabled:opacity-60 cursor-pointer disabled:cursor-wait"
                 >
                   {isOpening ? 'Opening Monument...' : 'Open Monument'}
                 </button>
 
                 <AppLink
                   to="/"
-                  className="font-body text-[14px] text-[#5A5247] hover:text-[#1C1A17] transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D]"
+                  className="inline-flex items-center justify-center sm:justify-start min-h-[44px] font-body text-[14px] text-[#5A5247] hover:text-[#1C1A17] transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D]"
                 >
                   Return to Cover
                 </AppLink>
               </div>
 
-              <details className="mt-2 pt-4 border-t border-[#D9D0BE]">
-                <summary className="cursor-pointer font-body text-[14px] text-[#5A5247] hover:text-[#1C1A17] transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] rounded-sm">
+              <details className="mt-2 pt-3 border-t border-[#D9D0BE] min-w-0">
+                <summary className="cursor-pointer min-h-[44px] flex items-center font-body text-[14px] text-[#5A5247] hover:text-[#1C1A17] transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] rounded-sm">
                   Opening an offline .relic.enc file instead?
                 </summary>
-                <div className="mt-3 flex flex-col gap-2">
+                <div className="mt-2 flex flex-col gap-2 min-w-0">
                   <p className="font-body text-[13px] text-[#5A5247] leading-relaxed">
                     Leave this empty to open the monument directly from permanent storage. Select a
                     saved <code className="font-label text-[12px]">.relic.enc</code> file only if
@@ -404,17 +404,17 @@ export function RelicRouteView({ relicId }: RelicRouteViewProps) {
                     type="file"
                     accept=".enc,.relic.enc,application/octet-stream"
                     onChange={(e) => void handleFileChange(e)}
-                    className="block w-full bg-[#F5F0E6] border border-[#8C8272] rounded-lg px-3.5 py-2.5 font-body text-[14px] text-[#1C1A17] file:mr-4 file:border-0 file:bg-[#EFEAE0] file:px-3 file:py-1.5 file:rounded-full file:font-body file:text-[13px] file:font-medium file:text-[#1C1A17] hover:border-[#5A5247] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D]"
+                    className="block w-full min-w-0 max-w-full bg-[#F5F0E6] border border-[#8C8272] rounded-lg px-3 py-2.5 font-body text-base sm:text-[14px] text-[#1C1A17] file:mr-3 file:border-0 file:bg-[#EFEAE0] file:px-3 file:py-1.5 file:rounded-full file:font-body file:text-[13px] file:font-medium file:text-[#1C1A17] hover:border-[#5A5247] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D]"
                   />
                   {selectedFile !== null && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <span className="font-body text-[13px] text-[#5A5247]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 min-w-0">
+                      <span className="font-body text-[13px] text-[#5A5247] break-all min-w-0">
                         Selected: {selectedFile.name} ({selectedFile.bytes.byteLength} bytes)
                       </span>
                       <button
                         type="button"
                         onClick={() => setSelectedFile(null)}
-                        className="font-body text-[13px] font-medium text-[#7A4E2D] hover:underline underline-offset-4 cursor-pointer"
+                        className="inline-flex items-center min-h-[36px] font-body text-[13px] font-medium text-[#7A4E2D] hover:underline underline-offset-4 cursor-pointer shrink-0"
                       >
                         Clear file
                       </button>

@@ -98,7 +98,7 @@ export function MonumentView({
   return (
     <SunlitCanvas
       lockedViewport
-      className="px-gutter-lg sm:px-gutter-2xl py-gutter-md sm:py-gutter-lg"
+      className="px-4 sm:px-gutter-2xl py-gutter-sm sm:py-gutter-lg"
     >
       {/* Top quiet space */}
       <div className="h-1 shrink-0" aria-hidden="true" />
@@ -125,17 +125,17 @@ export function MonumentView({
           </figure>
 
           {/* RIGHT COLUMN: Editorial dates, name, note, discreet voice bar, Hold to Remember */}
-          <section className="md:col-span-6 flex flex-col items-center md:items-start text-center md:text-left min-w-0">
-            <p className="font-label text-label-sm uppercase text-light-on-surface-variant tabular-nums mb-gutter-xs sm:mb-gutter-md">
+          <section className="md:col-span-6 flex flex-col items-center md:items-start text-center md:text-left min-w-0 w-full">
+            <p className="font-label text-label-sm uppercase text-light-on-surface-variant tabular-nums mb-gutter-xs sm:mb-gutter-md max-w-full break-words">
               {manifest.core.birth_date_display} — {manifest.core.death_date_display}
             </p>
 
-            <h1 className="font-display text-[28px] leading-[34px] sm:text-display-lg-mobile lg:text-display-lg text-light-on-surface text-balance mb-gutter-sm sm:mb-gutter-lg">
+            <h1 className="font-display text-[26px] leading-[32px] sm:text-display-lg-mobile lg:text-display-lg text-light-on-surface text-balance max-w-full break-words [overflow-wrap:anywhere] mb-gutter-sm sm:mb-gutter-lg">
               {manifest.core.full_name}
             </h1>
 
             {manifest.core.note !== undefined && manifest.core.note.trim().length > 0 && (
-              <p className="font-body text-body-md sm:text-body-lg text-light-on-surface-variant text-pretty max-w-md mb-gutter-md sm:mb-gutter-xl line-clamp-2">
+              <p className="font-body text-body-md sm:text-body-lg text-light-on-surface-variant text-pretty max-w-md w-full break-words mb-gutter-md sm:mb-gutter-xl line-clamp-2">
                 {manifest.core.note}
               </p>
             )}
@@ -171,7 +171,7 @@ export function MonumentView({
                     onClick={() => {
                       void toggleVoicePlayback();
                     }}
-                    className="w-9 h-9 rounded-full border border-light-on-surface flex items-center justify-center text-light-on-surface hover:bg-light-surface-container transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage shrink-0 cursor-pointer"
+                    className="w-11 h-11 sm:w-10 sm:h-10 rounded-full border border-light-on-surface flex items-center justify-center text-light-on-surface hover:bg-light-surface-container transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage shrink-0 cursor-pointer"
                   >
                     {isPlaying ? (
                       <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
@@ -223,13 +223,13 @@ export function MonumentView({
       </main>
 
       {/* Bottom whisper-quiet navigation */}
-      <footer className="relative z-10 w-full max-w-5xl mx-auto border-t border-light-outline pt-gutter-sm sm:pt-gutter-md flex justify-center shrink-0">
+      <footer className="relative z-10 w-full max-w-5xl mx-auto border-t border-light-outline pt-gutter-xs sm:pt-gutter-md flex justify-center shrink-0">
         <nav
           aria-label="Herbarium archive links"
-          className="flex flex-wrap items-center justify-center gap-gutter-md sm:gap-gutter-lg text-light-on-surface-variant"
+          className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 sm:gap-gutter-lg text-light-on-surface-variant"
         >
           {visibleTabs.map((tab, index) => (
-            <span key={tab.id} className="inline-flex items-center gap-gutter-md sm:gap-gutter-lg">
+            <span key={tab.id} className="inline-flex items-center gap-3 sm:gap-gutter-lg">
               {index > 0 && (
                 <span aria-hidden="true" className="font-body text-body-md">
                   ·
@@ -238,7 +238,7 @@ export function MonumentView({
               <button
                 type="button"
                 onClick={() => openDrawerTab(tab.id)}
-                className="font-body text-body-md hover:text-light-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm cursor-pointer"
+                className="inline-flex items-center min-h-[40px] sm:min-h-[36px] px-0.5 font-body text-[14px] sm:text-body-md hover:text-light-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm cursor-pointer"
               >
                 {tab.label}
               </button>

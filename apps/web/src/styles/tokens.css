@@ -106,23 +106,33 @@
     background-color: #F4F1E8;
     color: #1E1D1B;
     font-family: var(--font-body);
+    overflow-x: clip;
   }
 }
 
-/* Shared high-contrast form controls & buttons (Inter UI copy, seamless Cyrillic serif inputs) */
+/* Shared high-contrast form controls & buttons (16px on mobile prevents iOS Safari zoom) */
 .qm-input,
 .qm-textarea,
 .qm-select {
   width: 100%;
+  min-width: 0;
   background-color: var(--surface);
   color: var(--ink);
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 10px 14px;
   font-family: var(--font-body);
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1.45;
   transition: border-color var(--ease-archival), background-color var(--ease-archival), box-shadow var(--ease-archival);
+}
+
+@media (min-width: 640px) {
+  .qm-input,
+  .qm-textarea,
+  .qm-select {
+    font-size: 15px;
+  }
 }
 
 .qm-input,

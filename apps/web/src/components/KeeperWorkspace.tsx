@@ -330,6 +330,7 @@ export function KeeperWorkspace() {
   const [voiceDragOver, setVoiceDragOver] = useState(false);
   const [draftMenuOpen, setDraftMenuOpen] = useState(false);
   const [keeperMenuOpen, setKeeperMenuOpen] = useState(false);
+  const [mobileShelfOpen, setMobileShelfOpen] = useState(false);
 
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const portraitInputRef = useRef<HTMLInputElement | null>(null);
@@ -359,9 +360,9 @@ export function KeeperWorkspace() {
     setRestoreError(null);
   }, [selectedRemoteRelic?.relicId]);
 
-  // Close top-bar dropdowns on outside click or Escape
+  // Close top-bar dropdowns and mobile shelf drawer on outside click or Escape
   useEffect(() => {
-    if (!draftMenuOpen && !keeperMenuOpen) return;
+    if (!draftMenuOpen && !keeperMenuOpen && !mobileShelfOpen) return;
 
     const handlePointerDown = (event: MouseEvent) => {
       const target = event.target as Node | null;
@@ -377,6 +378,7 @@ export function KeeperWorkspace() {
       if (event.key === 'Escape') {
         setDraftMenuOpen(false);
         setKeeperMenuOpen(false);
+        setMobileShelfOpen(false);
       }
     };
 
@@ -386,7 +388,7 @@ export function KeeperWorkspace() {
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [draftMenuOpen, keeperMenuOpen]);
+  }, [draftMenuOpen, keeperMenuOpen, mobileShelfOpen]);
 
   // Load Family Shelf on mount or when ?draft=<id> changes
   useEffect(() => {
@@ -908,6 +910,7 @@ export function KeeperWorkspace() {
 
   const handleNewMonument = async () => {
     setDraftMenuOpen(false);
+    setMobileShelfOpen(false);
     setErrorBanner(null);
     setFieldErrors({});
     setStatusNotice(null);
@@ -924,6 +927,7 @@ export function KeeperWorkspace() {
   };
 
   const handleSelectShelfItem = async (draftId: string) => {
+    setMobileShelfOpen(false);
     setErrorBanner(null);
     setFieldErrors({});
     setStatusNotice(null);
@@ -1245,7 +1249,7 @@ export function KeeperWorkspace() {
           type="button"
           aria-label="Return to Workspace"
           onClick={() => setPreviewMode(false)}
-          className="fixed top-5 left-5 z-50 qm-btn-secondary bg-[#FBF9F4] rounded-full px-4 shadow-[0_6px_24px_rgba(28,26,23,0.1)] cursor-pointer"
+          className="fixed top-3 left-3 sm:top-5 sm:left-5 z-50 qm-btn-secondary bg-[#FBF9F4] rounded-full px-3.5 sm:px-4 text-[14px] sm:text-[15px] shadow-[0_6px_24px_rgba(28,26,23,0.1)] cursor-pointer"
         >
           ← Return to Workspace
         </button>
@@ -1282,6 +1286,334 @@ export function KeeperWorkspace() {
     return labels;
   })();
 
+  const totalMonumentsCount = shelf.length + remoteOnlyRelics.length;
+  const anyActiveClaim = Object.values(claimsByRelicId).some((c) => c.active);
+  const mobileActiveTitle = acceptOfferOpen
+    ? 'Accept Keepership Offer'
+    : selectedGuardianRelic !== null
+      ? `Successor · Archive #${String(selectedGuardianRelic.relicId).padStart(3, '0')}`
+      : selectedRemoteRelic !== null
+        ? `Archive #${String(selectedRemoteRelic.relicId).padStart(3, '0')}`
+        : activeDraft !== null && activeDraft.fullName.trim().length > 0
+          ? activeDraft.fullName.trim()
+          : 'Untitled monument';
+
+  const sectionItems = [
+    {
+      id: 'cover' as const,
+      label: 'Cover & Voice',
+      isCover: true,
+      count: 0,
+    },
+    {
+      id: 'stories' as const,
+      label: 'Stories',
+      isCover: false,
+      count: activeDraft?.stories.length ?? 0,
+    },
+    {
+      id: 'photos' as const,
+      label: 'Photos',
+      isCover: false,
+      count: activeDraft?.photos.length ?? 0,
+    },
+    {
+      id: 'links' as const,
+      label: 'Links',
+      isCover: false,
+      count: activeDraft?.links.length ?? 0,
+    },
+  ];
+
+  const renderSidebarContents = () => (
+    <>
+      {/* Layer 1: Monuments (Family Shelf switcher) */}
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center justify-between px-1">
+          <span className="font-body text-[13px] font-semibold text-[#5A5247]">
+            Monuments
+          </span>
+          <span className="font-body text-[13px] text-[#5A5247] tabular-nums">
+            {totalMonumentsCount}
+          </span>
+        </div>
+
+        <ul className="flex flex-col gap-2">
+          {shelf.map((item) => {
+            const isSelected =
+              !acceptOfferOpen &&
+              selectedGuardianRelic === null &&
+              selectedRemoteRelic === null &&
+              activeDraft?.id === item.id;
+            const displayName =
+              item.fullName.trim().length > 0 ? item.fullName.trim() : 'Untitled monument';
+            const hasRealMirror =
+              networkConfig.zeroGMode === 'sandbox'
+                ? (item.sealedMeta?.mirrorUri.trim().length ?? 0) > 0
+                : isRealZeroGMirrorUri(item.sealedMeta?.mirrorUri);
+            const hasActiveClaim =
+              item.sealedMeta !== undefined &&
+              claimsByRelicId[item.sealedMeta.relicId]?.active === true;
+            const stage =
+              item.sealedMeta !== undefined
+                ? `Edition ${item.sealedMeta.edition} · ${
+                    hasRealMirror ? 'Primary + Mirror' : 'Primary only'
+                  }`
+                : 'Draft';
+            const dates =
+              item.birthDateDisplay.trim() || item.deathDateDisplay.trim()
+                ? `${item.birthDateDisplay.trim()}${item.birthDateDisplay.trim() && item.deathDateDisplay.trim() ? ' — ' : ''}${item.deathDateDisplay.trim()}`
+                : '';
+            const subtitle = dates.length > 0 ? `${dates} · ${stage}` : stage;
+
+            return (
+              <li key={item.id} className="group relative flex items-stretch">
+                <button
+                  type="button"
+                  onClick={() => void handleSelectShelfItem(item.id)}
+                  className={`w-full text-left rounded-lg px-3.5 py-2.5 pr-9 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] ${
+                    isSelected
+                      ? 'bg-[#FBF9F4] border-[#8C8272] shadow-[0_1px_3px_rgba(28,26,23,0.06)]'
+                      : 'bg-transparent border-transparent hover:bg-[#E5DEC9]/55'
+                  }`}
+                >
+                  <span className="block font-body text-[15px] font-medium text-[#1C1A17] leading-snug line-clamp-2 break-words">
+                    {displayName}
+                  </span>
+                  <span className="block font-body text-[13px] text-[#5A5247] mt-0.5 truncate">
+                    {subtitle}
+                  </span>
+                  {hasActiveClaim && (
+                    <span className="inline-block mt-1.5 text-[12px] font-medium px-2 py-0.5 rounded-full bg-[#FFF1C2] text-[#5C4400] border border-[#D4B45A]">
+                      Claim active
+                    </span>
+                  )}
+                </button>
+                {item.sealedMeta === undefined && (
+                  <button
+                    type="button"
+                    aria-label={`Delete draft ${displayName}`}
+                    onClick={() => void handleDeleteDraft(item.id)}
+                    className="absolute top-2 right-2 w-7 h-7 flex items-center justify-center rounded-md text-[#5A5247] hover:text-[#8A2C17] hover:bg-[#FDF2EE] opacity-100 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
+                  >
+                    <span aria-hidden="true" className="text-lg leading-none">
+                      ×
+                    </span>
+                  </button>
+                )}
+              </li>
+            );
+          })}
+
+          {remoteOnlyRelics.map((remote) => {
+            const isSelected =
+              !acceptOfferOpen &&
+              selectedGuardianRelic === null &&
+              selectedRemoteRelic?.relicId === remote.relicId;
+            const padded = String(remote.relicId).padStart(3, '0');
+            const hasActiveClaim = claimsByRelicId[remote.relicId]?.active === true;
+            return (
+              <li key={`remote-${remote.relicId}`}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileShelfOpen(false);
+                    setAcceptOfferOpen(false);
+                    setSelectedGuardianRelic(null);
+                    setSelectedRemoteRelic(remote);
+                  }}
+                  className={`w-full text-left rounded-lg px-3.5 py-2.5 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] ${
+                    isSelected
+                      ? 'bg-[#FBF9F4] border-[#8C8272] shadow-[0_1px_3px_rgba(28,26,23,0.06)]'
+                      : 'bg-transparent border-transparent hover:bg-[#E5DEC9]/55'
+                  }`}
+                >
+                  <span className="block font-body text-[15px] font-medium text-[#1C1A17] leading-snug">
+                    Archive #{padded}
+                  </span>
+                  <span className="block font-body text-[13px] text-[#5A5247] mt-0.5">
+                    On-chain record · Edition {remote.edition} ·{' '}
+                    {(
+                      networkConfig.zeroGMode === 'sandbox'
+                        ? remote.mirrorUri.trim().length > 0
+                        : isRealZeroGMirrorUri(remote.mirrorUri)
+                    )
+                      ? 'Primary + Mirror'
+                      : 'Primary only'}
+                  </span>
+                  {hasActiveClaim && (
+                    <span className="inline-block mt-1.5 text-[12px] font-medium px-2 py-0.5 rounded-full bg-[#FFF1C2] text-[#5C4400] border border-[#D4B45A]">
+                      Claim active
+                    </span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+
+        {onChainError !== null && (
+          <div
+            role="alert"
+            className="rounded-lg bg-[#FDF2EE] border border-[#C97A63] p-3 flex flex-col gap-2"
+          >
+            <p className="font-body text-[13px] text-[#8A2C17] leading-snug">{onChainError}</p>
+            <button
+              type="button"
+              onClick={() => void reloadOnChainShelf()}
+              className="self-start min-h-[36px] font-body text-[13px] font-medium text-[#8A2C17] underline underline-offset-4 cursor-pointer"
+            >
+              Retry
+            </button>
+            {onChainTechnicalDetail !== null && (
+              <details className="text-[#5A5247]">
+                <summary className="cursor-pointer font-body text-[12px] text-[#8A2C17] hover:underline">
+                  Technical details
+                </summary>
+                <p className="mt-1 font-label text-[11px] break-all">{onChainTechnicalDetail}</p>
+              </details>
+            )}
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => void handleNewMonument()}
+          className="qm-btn-secondary w-full rounded-lg px-3.5 mt-1 cursor-pointer"
+        >
+          + New Monument
+        </button>
+
+        {!registry.isSandbox && session.authenticated && session.activeAddress !== null && (
+          <button
+            type="button"
+            onClick={() => {
+              setMobileShelfOpen(false);
+              setSelectedRemoteRelic(null);
+              setSelectedGuardianRelic(null);
+              setAcceptOfferOpen((v) => !v);
+            }}
+            className="w-full min-h-[44px] text-left px-2 py-2 font-body text-[14px] font-medium text-[#7A4E2D] hover:underline underline-offset-4 cursor-pointer"
+          >
+            {acceptOfferOpen ? 'Close keepership offer lookup' : 'Accept keepership offer...'}
+          </button>
+        )}
+      </div>
+
+      {!registry.isSandbox && guardianRelics.length > 0 && (
+        <>
+          <div className="border-t border-[#D9D0BE] my-5" aria-hidden="true" />
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between px-1">
+              <span className="font-body text-[13px] font-semibold text-[#5A5247]">
+                Entrusted as Successor
+              </span>
+              <span className="font-body text-[13px] text-[#5A5247] tabular-nums">
+                {guardianRelics.length}
+              </span>
+            </div>
+            <ul className="flex flex-col gap-1.5">
+              {guardianRelics.map((entrusted) => {
+                const isSelected =
+                  !acceptOfferOpen && selectedGuardianRelic?.relicId === entrusted.relicId;
+                const padded = String(entrusted.relicId).padStart(3, '0');
+                const hasActiveClaim = claimsByRelicId[entrusted.relicId]?.active === true;
+                return (
+                  <li key={`guardian-${entrusted.relicId}`}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileShelfOpen(false);
+                        setAcceptOfferOpen(false);
+                        setSelectedRemoteRelic(null);
+                        setSelectedGuardianRelic(entrusted);
+                      }}
+                      className={`w-full text-left rounded-lg px-3.5 py-2.5 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] ${
+                        isSelected
+                          ? 'bg-[#FBF9F4] border-[#8C8272] shadow-[0_1px_3px_rgba(28,26,23,0.06)]'
+                          : 'bg-transparent border-transparent hover:bg-[#E5DEC9]/55'
+                      }`}
+                    >
+                      <span className="block font-body text-[14px] font-medium text-[#1C1A17] leading-snug">
+                        Archive #{padded}
+                      </span>
+                      <span className="block font-body text-[12px] text-[#5A5247] mt-0.5">
+                        Edition {entrusted.edition} · Successor role
+                      </span>
+                      {hasActiveClaim && (
+                        <span className="inline-block mt-1 text-[12px] font-medium px-2 py-0.5 rounded-full bg-[#FFF1C2] text-[#5C4400] border border-[#D4B45A]">
+                          Claim active
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </>
+      )}
+
+      <div className="border-t border-[#D9D0BE] my-5" aria-hidden="true" />
+
+      {/* Layer 2: Sections Navigation */}
+      <nav aria-label="Monument sections" className="flex flex-col gap-1.5">
+        <span className="font-body text-[13px] font-semibold text-[#5A5247] px-1 mb-1">
+          Sections
+        </span>
+
+        {sectionItems.map((item) => {
+          const isActive =
+            !acceptOfferOpen &&
+            selectedGuardianRelic === null &&
+            selectedRemoteRelic === null &&
+            activeSection === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => {
+                setMobileShelfOpen(false);
+                setAcceptOfferOpen(false);
+                setSelectedGuardianRelic(null);
+                setSelectedRemoteRelic(null);
+                setActiveSection(item.id);
+              }}
+              className={`w-full min-h-[44px] rounded-lg px-3 flex items-center justify-between gap-2 text-[15px] border-l-[3px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] ${
+                isActive
+                  ? 'border-[#7A4E2D] bg-[#FBF9F4] font-semibold text-[#1C1A17] shadow-[0_1px_2px_rgba(28,26,23,0.05)]'
+                  : 'border-transparent text-[#1C1A17] font-normal hover:bg-[#E5DEC9]/60'
+              }`}
+            >
+              <span>{item.label}</span>
+              {item.isCover ? (
+                coverReady ? (
+                  <span className="inline-flex items-center gap-1 text-[13px] font-medium text-[#4F5B42]">
+                    <CheckIcon />
+                    Ready
+                  </span>
+                ) : (
+                  <span className="text-[12px] font-medium px-2 py-0.5 rounded-full bg-[#EFEAE0] text-[#5A5247] border border-[#D9D0BE]">
+                    Required
+                  </span>
+                )
+              ) : item.count > 0 ? (
+                <span className="text-[13px] font-medium px-2 py-0.5 rounded-full bg-[#EFEAE0] text-[#1C1A17] tabular-nums">
+                  {item.count}
+                </span>
+              ) : (
+                <span className="text-[12px] font-medium px-2 py-0.5 rounded-full border border-[#8C8272]/60 text-[#5A5247]">
+                  + Add
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+    </>
+  );
+
   return (
     <SunlitCanvas className="!justify-start !items-stretch bg-[#F5F0E6] text-[#1C1A17]">
       {/* Hidden file input used by Draft dropdown menu */}
@@ -1296,9 +1628,9 @@ export function KeeperWorkspace() {
       {/* Slim high-contrast environment strip */}
       <TestnetBanner isSandbox={registry.isSandbox} arweaveMode={networkConfig.arweaveMode} />
 
-      {/* 1. CLEAN SINGLE-ROW TOP BAR */}
-      <header className="relative z-20 w-full min-h-[64px] bg-[#FBF9F4] border-b border-[#D9D0BE] px-4 sm:px-6 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 min-w-0">
+      {/* 1. CLEAN SINGLE-ROW TOP BAR (wraps cleanly into two compact rows on 360px) */}
+      <header className="relative z-20 w-full min-h-[64px] bg-[#FBF9F4] border-b border-[#D9D0BE] px-4 sm:px-6 py-2.5 sm:py-0 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 min-w-0">
           <AppLink
             to="/"
             className="font-display wordmark-serif text-[#1C1A17] hover:text-[#7A4E2D] transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D]"
@@ -1307,14 +1639,14 @@ export function KeeperWorkspace() {
           </AppLink>
           <span
             aria-live="polite"
-            className="font-body text-[14px] text-[#5A5247] tabular-nums truncate"
+            className="font-body text-[13px] sm:text-[14px] text-[#5A5247] tabular-nums truncate max-w-full"
           >
             {autosaveLabel}
           </span>
         </div>
 
         {/* Right: ONLY 4 clear controls */}
-        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+        <div className="w-full sm:w-auto flex flex-wrap items-center justify-between sm:justify-end gap-1.5 sm:gap-2.5">
           {/* 1. Draft ▾ dropdown */}
           <div ref={draftMenuRef} className="relative">
             <button
@@ -1325,7 +1657,7 @@ export function KeeperWorkspace() {
                 setKeeperMenuOpen(false);
                 setDraftMenuOpen((open) => !open);
               }}
-              className="qm-btn-ghost rounded-lg px-3 cursor-pointer"
+              className="qm-btn-ghost rounded-lg px-2.5 sm:px-3 text-[14px] sm:text-[15px] cursor-pointer"
             >
               <span>Draft</span>
               <ChevronDownIcon open={draftMenuOpen} />
@@ -1335,7 +1667,7 @@ export function KeeperWorkspace() {
               <div
                 role="menu"
                 aria-label="Draft actions"
-                className="absolute right-0 mt-2 w-72 bg-[#FBF9F4] border border-[#8C8272] rounded-xl shadow-[0_14px_34px_rgba(28,26,23,0.12)] p-1.5 z-40"
+                className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] bg-[#FBF9F4] border border-[#8C8272] rounded-xl shadow-[0_14px_34px_rgba(28,26,23,0.12)] p-1.5 z-40"
               >
                 <button
                   type="button"
@@ -1391,7 +1723,7 @@ export function KeeperWorkspace() {
                   setDraftMenuOpen(false);
                   setKeeperMenuOpen((open) => !open);
                 }}
-                className="qm-btn-ghost rounded-lg px-3 cursor-pointer"
+                className="qm-btn-ghost rounded-lg px-2.5 sm:px-3 text-[14px] sm:text-[15px] cursor-pointer"
               >
                 <span>Keeper</span>
                 {!registry.isSandbox && session.authenticated && !session.isOnTargetChain && (
@@ -1407,7 +1739,7 @@ export function KeeperWorkspace() {
                 <div
                   role="menu"
                   aria-label="Keeper account menu"
-                  className="absolute right-0 mt-2 w-72 bg-[#FBF9F4] border border-[#8C8272] rounded-xl shadow-[0_14px_34px_rgba(28,26,23,0.12)] p-3 z-40 flex flex-col gap-3"
+                  className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] bg-[#FBF9F4] border border-[#8C8272] rounded-xl shadow-[0_14px_34px_rgba(28,26,23,0.12)] p-3 z-40 flex flex-col gap-3"
                 >
                   {registry.isSandbox ? (
                     <div className="flex flex-col gap-1">
@@ -1463,7 +1795,7 @@ export function KeeperWorkspace() {
                             onChange={(e) =>
                               session.selectWallet(e.target.value as `0x${string}`)
                             }
-                            className="qm-select font-label text-[13px] py-2 min-h-[40px]"
+                            className="qm-select font-label text-base sm:text-[13px] py-2 min-h-[44px]"
                           >
                             {session.wallets.map((w) => (
                               <option key={w.address} value={w.address}>
@@ -1525,7 +1857,7 @@ export function KeeperWorkspace() {
           <button
             type="button"
             onClick={() => void handlePreviewMonument()}
-            className="qm-btn-secondary rounded-full px-4 cursor-pointer"
+            className="qm-btn-secondary rounded-full px-3.5 sm:px-4 text-[14px] sm:text-[15px] cursor-pointer"
           >
             Preview
           </button>
@@ -1534,331 +1866,117 @@ export function KeeperWorkspace() {
           <button
             type="button"
             onClick={() => void handleProceedToSeal()}
-            className="qm-btn-primary rounded-full px-5 cursor-pointer"
+            className="qm-btn-primary rounded-full px-4 sm:px-5 text-[14px] sm:text-[15px] cursor-pointer"
           >
             Review &amp; Seal
           </button>
         </div>
       </header>
 
-      {/* 3-COLUMN ARCHITECTURAL WORKSPACE */}
-      <div className="relative z-10 w-full flex-1 flex flex-col md:flex-row items-stretch">
-        {/* ANCHORED LEFT SIDEBAR (272px) */}
-        <aside
-          aria-label="Monuments and sections"
-          className="w-full md:w-[272px] shrink-0 bg-[#EFEAE0]/70 border-b md:border-b-0 md:border-r border-[#D9D0BE] p-5 flex flex-col"
+      {/* MOBILE SHELF SWITCHER + SECTION BAR (< 768px) */}
+      <div className="md:hidden relative z-10 w-full bg-[#EFEAE0]/90 border-b border-[#D9D0BE] px-4 py-2.5 flex flex-col gap-2">
+        <button
+          type="button"
+          aria-expanded={mobileShelfOpen}
+          aria-controls="mobile-monuments-drawer"
+          onClick={() => setMobileShelfOpen(true)}
+          className="w-full min-h-[44px] rounded-lg bg-[#FBF9F4] border border-[#8C8272] px-3.5 py-2 flex items-center justify-between gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D]"
         >
-          {/* Layer 1: Monuments (Family Shelf switcher) */}
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between px-1">
-              <span className="font-body text-[13px] font-semibold text-[#5A5247]">
-                Monuments
-              </span>
-              <span className="font-body text-[13px] text-[#5A5247] tabular-nums">
-                {shelf.length + remoteOnlyRelics.length}
-              </span>
-            </div>
-
-            <ul className="flex flex-col gap-2">
-              {shelf.map((item) => {
-                const isSelected =
-                  !acceptOfferOpen &&
-                  selectedGuardianRelic === null &&
-                  selectedRemoteRelic === null &&
-                  activeDraft?.id === item.id;
-                const displayName =
-                  item.fullName.trim().length > 0 ? item.fullName.trim() : 'Untitled monument';
-                const hasRealMirror =
-                  networkConfig.zeroGMode === 'sandbox'
-                    ? (item.sealedMeta?.mirrorUri.trim().length ?? 0) > 0
-                    : isRealZeroGMirrorUri(item.sealedMeta?.mirrorUri);
-                const hasActiveClaim =
-                  item.sealedMeta !== undefined &&
-                  claimsByRelicId[item.sealedMeta.relicId]?.active === true;
-                const stage =
-                  item.sealedMeta !== undefined
-                    ? `Edition ${item.sealedMeta.edition} · ${
-                        hasRealMirror ? 'Primary + Mirror' : 'Primary only'
-                      }`
-                    : 'Draft';
-                const dates =
-                  item.birthDateDisplay.trim() || item.deathDateDisplay.trim()
-                    ? `${item.birthDateDisplay.trim()}${item.birthDateDisplay.trim() && item.deathDateDisplay.trim() ? ' — ' : ''}${item.deathDateDisplay.trim()}`
-                    : '';
-                const subtitle = dates.length > 0 ? `${dates} · ${stage}` : stage;
-
-                return (
-                  <li key={item.id} className="group relative flex items-stretch">
-                    <button
-                      type="button"
-                      onClick={() => void handleSelectShelfItem(item.id)}
-                      className={`w-full text-left rounded-lg px-3.5 py-2.5 pr-9 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] ${
-                        isSelected
-                          ? 'bg-[#FBF9F4] border-[#8C8272] shadow-[0_1px_3px_rgba(28,26,23,0.06)]'
-                          : 'bg-transparent border-transparent hover:bg-[#E5DEC9]/55'
-                      }`}
-                    >
-                      <span className="block font-body text-[15px] font-medium text-[#1C1A17] leading-snug line-clamp-2 break-words">
-                        {displayName}
-                      </span>
-                      <span className="block font-body text-[13px] text-[#5A5247] mt-0.5 truncate">
-                        {subtitle}
-                      </span>
-                      {hasActiveClaim && (
-                        <span className="inline-block mt-1.5 text-[12px] font-medium px-2 py-0.5 rounded-full bg-[#FFF1C2] text-[#5C4400] border border-[#D4B45A]">
-                          Claim active
-                        </span>
-                      )}
-                    </button>
-                    {item.sealedMeta === undefined && (
-                      <button
-                        type="button"
-                        aria-label={`Delete draft ${displayName}`}
-                        onClick={() => void handleDeleteDraft(item.id)}
-                        className="absolute top-2 right-2 w-7 h-7 flex items-center justify-center rounded-md text-[#5A5247] hover:text-[#8A2C17] hover:bg-[#FDF2EE] opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
-                      >
-                        <span aria-hidden="true" className="text-lg leading-none">
-                          ×
-                        </span>
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-
-              {remoteOnlyRelics.map((remote) => {
-                const isSelected =
-                  !acceptOfferOpen &&
-                  selectedGuardianRelic === null &&
-                  selectedRemoteRelic?.relicId === remote.relicId;
-                const padded = String(remote.relicId).padStart(3, '0');
-                const hasActiveClaim = claimsByRelicId[remote.relicId]?.active === true;
-                return (
-                  <li key={`remote-${remote.relicId}`}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAcceptOfferOpen(false);
-                        setSelectedGuardianRelic(null);
-                        setSelectedRemoteRelic(remote);
-                      }}
-                      className={`w-full text-left rounded-lg px-3.5 py-2.5 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] ${
-                        isSelected
-                          ? 'bg-[#FBF9F4] border-[#8C8272] shadow-[0_1px_3px_rgba(28,26,23,0.06)]'
-                          : 'bg-transparent border-transparent hover:bg-[#E5DEC9]/55'
-                      }`}
-                    >
-                      <span className="block font-body text-[15px] font-medium text-[#1C1A17] leading-snug">
-                        Archive #{padded}
-                      </span>
-                      <span className="block font-body text-[13px] text-[#5A5247] mt-0.5">
-                        On-chain record · Edition {remote.edition} ·{' '}
-                        {(
-                          networkConfig.zeroGMode === 'sandbox'
-                            ? remote.mirrorUri.trim().length > 0
-                            : isRealZeroGMirrorUri(remote.mirrorUri)
-                        )
-                          ? 'Primary + Mirror'
-                          : 'Primary only'}
-                      </span>
-                      {hasActiveClaim && (
-                        <span className="inline-block mt-1.5 text-[12px] font-medium px-2 py-0.5 rounded-full bg-[#FFF1C2] text-[#5C4400] border border-[#D4B45A]">
-                          Claim active
-                        </span>
-                      )}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-
-            {onChainError !== null && (
-              <div
-                role="alert"
-                className="rounded-lg bg-[#FDF2EE] border border-[#C97A63] p-3 flex flex-col gap-2"
-              >
-                <p className="font-body text-[13px] text-[#8A2C17] leading-snug">{onChainError}</p>
-                <button
-                  type="button"
-                  onClick={() => void reloadOnChainShelf()}
-                  className="self-start font-body text-[13px] font-medium text-[#8A2C17] underline underline-offset-4 cursor-pointer"
-                >
-                  Retry
-                </button>
-                {onChainTechnicalDetail !== null && (
-                  <details className="text-[#5A5247]">
-                    <summary className="cursor-pointer font-body text-[12px] text-[#8A2C17] hover:underline">
-                      Technical details
-                    </summary>
-                    <p className="mt-1 font-label text-[11px] break-all">{onChainTechnicalDetail}</p>
-                  </details>
-                )}
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => void handleNewMonument()}
-              className="qm-btn-secondary w-full rounded-lg px-3.5 mt-1 cursor-pointer"
-            >
-              + New Monument
-            </button>
-
-            {!registry.isSandbox && session.authenticated && session.activeAddress !== null && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedRemoteRelic(null);
-                  setSelectedGuardianRelic(null);
-                  setAcceptOfferOpen((v) => !v);
-                }}
-                className="w-full text-left px-2 py-1.5 font-body text-[13px] font-medium text-[#7A4E2D] hover:underline underline-offset-4 cursor-pointer"
-              >
-                {acceptOfferOpen ? 'Close keepership offer lookup' : 'Accept keepership offer...'}
-              </button>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="font-body text-[12px] font-semibold uppercase tracking-[0.04em] text-[#5A5247] shrink-0">
+              Shelf ({totalMonumentsCount})
+            </span>
+            <span aria-hidden="true" className="text-[#8C8272] shrink-0">
+              /
+            </span>
+            <span className="font-body text-[15px] font-medium text-[#1C1A17] truncate">
+              {mobileActiveTitle}
+            </span>
+            {anyActiveClaim && (
+              <span
+                className="w-2 h-2 rounded-full bg-[#C47A3B] shrink-0"
+                aria-label="Active claim notice"
+              />
             )}
           </div>
+          <span className="inline-flex items-center gap-1 font-body text-[13px] font-medium text-[#7A4E2D] shrink-0">
+            <span>Switch</span>
+            <ChevronDownIcon open={mobileShelfOpen} />
+          </span>
+        </button>
 
-          {!registry.isSandbox && guardianRelics.length > 0 && (
-            <>
-              <div className="border-t border-[#D9D0BE] my-5" aria-hidden="true" />
-              <div className="flex flex-col gap-2.5">
-                <div className="flex items-center justify-between px-1">
-                  <span className="font-body text-[13px] font-semibold text-[#5A5247]">
-                    Entrusted as Successor
-                  </span>
-                  <span className="font-body text-[13px] text-[#5A5247] tabular-nums">
-                    {guardianRelics.length}
-                  </span>
-                </div>
-                <ul className="flex flex-col gap-1.5">
-                  {guardianRelics.map((entrusted) => {
-                    const isSelected =
-                      !acceptOfferOpen && selectedGuardianRelic?.relicId === entrusted.relicId;
-                    const padded = String(entrusted.relicId).padStart(3, '0');
-                    const hasActiveClaim = claimsByRelicId[entrusted.relicId]?.active === true;
-                    return (
-                      <li key={`guardian-${entrusted.relicId}`}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAcceptOfferOpen(false);
-                            setSelectedRemoteRelic(null);
-                            setSelectedGuardianRelic(entrusted);
-                          }}
-                          className={`w-full text-left rounded-lg px-3.5 py-2.5 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] ${
-                            isSelected
-                              ? 'bg-[#FBF9F4] border-[#8C8272] shadow-[0_1px_3px_rgba(28,26,23,0.06)]'
-                              : 'bg-transparent border-transparent hover:bg-[#E5DEC9]/55'
-                          }`}
-                        >
-                          <span className="block font-body text-[14px] font-medium text-[#1C1A17] leading-snug">
-                            Archive #{padded}
-                          </span>
-                          <span className="block font-body text-[12px] text-[#5A5247] mt-0.5">
-                            Edition {entrusted.edition} · Successor role
-                          </span>
-                          {hasActiveClaim && (
-                            <span className="inline-block mt-1 text-[12px] font-medium px-2 py-0.5 rounded-full bg-[#FFF1C2] text-[#5C4400] border border-[#D4B45A]">
-                              Claim active
-                            </span>
-                          )}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            </>
-          )}
-
-          <div className="border-t border-[#D9D0BE] my-5" aria-hidden="true" />
-
-          {/* Layer 2: Sections Navigation */}
-          <nav aria-label="Monument sections" className="flex flex-col gap-1.5">
-            <span className="font-body text-[13px] font-semibold text-[#5A5247] px-1 mb-1">
-              Sections
-            </span>
-
-            {(
-              [
-                {
-                  id: 'cover' as const,
-                  label: 'Cover & Voice',
-                  isCover: true,
-                  count: 0,
-                },
-                {
-                  id: 'stories' as const,
-                  label: 'Stories',
-                  isCover: false,
-                  count: activeDraft?.stories.length ?? 0,
-                },
-                {
-                  id: 'photos' as const,
-                  label: 'Photos',
-                  isCover: false,
-                  count: activeDraft?.photos.length ?? 0,
-                },
-                {
-                  id: 'links' as const,
-                  label: 'Links',
-                  isCover: false,
-                  count: activeDraft?.links.length ?? 0,
-                },
-              ]
-            ).map((item) => {
-              const isActive =
-                !acceptOfferOpen &&
-                selectedGuardianRelic === null &&
-                selectedRemoteRelic === null &&
-                activeSection === item.id;
+        {!acceptOfferOpen && selectedGuardianRelic === null && selectedRemoteRelic === null && (
+          <nav
+            aria-label="Monument sections mobile"
+            className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
+          >
+            {sectionItems.map((item) => {
+              const isActive = activeSection === item.id;
               return (
                 <button
-                  key={item.id}
+                  key={`mobile-sec-${item.id}`}
                   type="button"
                   aria-current={isActive ? 'page' : undefined}
-                  onClick={() => {
-                    setAcceptOfferOpen(false);
-                    setSelectedGuardianRelic(null);
-                    setSelectedRemoteRelic(null);
-                    setActiveSection(item.id);
-                  }}
-                  className={`w-full min-h-[44px] rounded-lg px-3 flex items-center justify-between gap-2 text-[15px] border-l-[3px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] ${
+                  onClick={() => setActiveSection(item.id)}
+                  className={`shrink-0 min-h-[40px] rounded-full px-3.5 text-[13px] font-body border transition-colors cursor-pointer ${
                     isActive
-                      ? 'border-[#7A4E2D] bg-[#FBF9F4] font-semibold text-[#1C1A17] shadow-[0_1px_2px_rgba(28,26,23,0.05)]'
-                      : 'border-transparent text-[#1C1A17] font-normal hover:bg-[#E5DEC9]/60'
+                      ? 'bg-[#1C1A17] text-[#FBF9F4] border-[#1C1A17] font-medium'
+                      : 'bg-[#FBF9F4] text-[#1C1A17] border-[#D9D0BE]'
                   }`}
                 >
-                  <span>{item.label}</span>
-                  {item.isCover ? (
-                    coverReady ? (
-                      <span className="inline-flex items-center gap-1 text-[13px] font-medium text-[#4F5B42]">
-                        <CheckIcon />
-                        Ready
-                      </span>
-                    ) : (
-                      <span className="text-[12px] font-medium px-2 py-0.5 rounded-full bg-[#EFEAE0] text-[#5A5247] border border-[#D9D0BE]">
-                        Required
-                      </span>
-                    )
-                  ) : item.count > 0 ? (
-                    <span className="text-[13px] font-medium px-2 py-0.5 rounded-full bg-[#EFEAE0] text-[#1C1A17] tabular-nums">
-                      {item.count}
-                    </span>
-                  ) : (
-                    <span className="text-[12px] font-medium px-2 py-0.5 rounded-full border border-[#8C8272]/60 text-[#5A5247]">
-                      + Add
-                    </span>
-                  )}
+                  {item.label}
+                  {!item.isCover && item.count > 0 ? ` (${item.count})` : ''}
                 </button>
               );
             })}
           </nav>
+        )}
+      </div>
+
+      {/* MOBILE SLIDE-OVER MONUMENTS DRAWER (< 768px) */}
+      {mobileShelfOpen && (
+        <div
+          id="mobile-monuments-drawer"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Monuments shelf"
+          className="fixed inset-0 z-50 flex md:hidden overflow-hidden"
+        >
+          <div
+            className="fixed inset-0 bg-[#F4F1E8]/75 backdrop-blur-[1.5px]"
+            onClick={() => setMobileShelfOpen(false)}
+            aria-hidden="true"
+          />
+          <aside className="relative z-10 w-[86vw] max-w-[320px] h-[100dvh] bg-[#EFEAE0] border-r border-[#D9D0BE] shadow-[16px_0_40px_rgba(28,26,23,0.12)] flex flex-col overflow-hidden">
+            <div className="shrink-0 flex items-center justify-between px-5 py-3.5 bg-[#FBF9F4] border-b border-[#D9D0BE]">
+              <span className="font-display text-[20px] text-[#1C1A17]">Family Shelf</span>
+              <button
+                type="button"
+                onClick={() => setMobileShelfOpen(false)}
+                className="inline-flex items-center min-h-[44px] px-2 font-body text-[14px] font-medium text-[#5A5247] hover:text-[#1C1A17] cursor-pointer"
+              >
+                Close ×
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 flex flex-col">
+              {renderSidebarContents()}
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* 3-COLUMN ARCHITECTURAL WORKSPACE */}
+      <div className="relative z-10 w-full flex-1 flex flex-col md:flex-row items-stretch">
+        {/* ANCHORED LEFT SIDEBAR (272px on tablet/desktop) */}
+        <aside
+          aria-label="Monuments and sections"
+          className="hidden md:flex md:w-[272px] shrink-0 bg-[#EFEAE0]/70 border-r border-[#D9D0BE] p-5 flex-col"
+        >
+          {renderSidebarContents()}
         </aside>
 
         {/* MAIN EDITOR + STICKY LIVE PREVIEW */}
-        <div className="flex-1 min-w-0 px-5 sm:px-8 lg:px-10 py-8 flex items-start justify-center gap-10">
+        <div className="flex-1 min-w-0 px-4 sm:px-8 lg:px-10 py-6 sm:py-8 flex items-start justify-center gap-10">
           {/* CENTER FORM COLUMN */}
           <main className="w-full max-w-2xl flex-1 min-w-0 flex flex-col pb-16">
             {!registry.isSandbox && session.authProvider === 'missing-config' && (
@@ -2046,7 +2164,7 @@ export function KeeperWorkspace() {
                               type="button"
                               disabled={isSyncingRemoteMirror}
                               onClick={() => void handleSyncRemoteZeroGMirror()}
-                              className="qm-btn-secondary shrink-0 inline-flex items-center gap-2 rounded-full px-5 disabled:opacity-70 cursor-pointer disabled:cursor-wait"
+                              className="qm-btn-secondary w-full sm:w-auto shrink-0 inline-flex items-center gap-2 rounded-full px-5 disabled:opacity-70 cursor-pointer disabled:cursor-wait"
                             >
                               {isSyncingRemoteMirror && <MirrorSpinner />}
                               <span>{remoteMirrorButtonLabel}</span>
@@ -2168,7 +2286,7 @@ export function KeeperWorkspace() {
                           setRestoreError(null);
                           setRestorePanelOpen((open) => !open);
                         }}
-                        className="qm-btn-secondary shrink-0 rounded-full px-5 cursor-pointer"
+                        className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-full px-5 cursor-pointer"
                       >
                         {restorePanelOpen ? 'Hide Restore' : 'Restore Draft to This Browser'}
                       </button>
@@ -2197,7 +2315,7 @@ export function KeeperWorkspace() {
                             placeholder="Paste Recovery Key or full Family Pass link"
                             autoComplete="off"
                             spellCheck={false}
-                            className="qm-input font-label text-[14px] text-[#1C1A17]"
+                            className="qm-input font-label text-base sm:text-[14px] text-[#1C1A17]"
                           />
                           <span className="font-body text-[13px] text-[#5A5247]">
                             Grouped keys from your printed passport and full{' '}
@@ -2216,11 +2334,11 @@ export function KeeperWorkspace() {
                           </div>
                         )}
 
-                        <div className="flex flex-wrap items-center gap-3">
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
                           <button
                             type="submit"
                             disabled={isRestoringDraft}
-                            className="qm-btn-primary rounded-full px-5 disabled:opacity-70 cursor-pointer disabled:cursor-wait inline-flex items-center gap-2"
+                            className="qm-btn-primary w-full sm:w-auto rounded-full px-5 disabled:opacity-70 cursor-pointer disabled:cursor-wait inline-flex items-center gap-2"
                           >
                             {isRestoringDraft && <MirrorSpinner />}
                             <span>
@@ -2237,7 +2355,7 @@ export function KeeperWorkspace() {
                               setRestoreError(null);
                               setRestoreKeyInput('');
                             }}
-                            className="qm-btn-ghost rounded-full px-4 cursor-pointer"
+                            className="qm-btn-ghost w-full sm:w-auto rounded-full px-4 cursor-pointer"
                           >
                             Cancel
                           </button>
@@ -2265,17 +2383,17 @@ export function KeeperWorkspace() {
                     />
                   )}
 
-                <div className="border-t border-[#D9D0BE] pt-4 flex flex-wrap items-center gap-3">
+                <div className="border-t border-[#D9D0BE] pt-4 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
                   <AppLink
                     to={`/r/${selectedRemoteRelic.relicId}`}
-                    className="qm-btn-secondary rounded-full px-5"
+                    className="qm-btn-secondary w-full sm:w-auto rounded-full px-5"
                   >
                     Open Monument Page
                   </AppLink>
                   <button
                     type="button"
                     onClick={() => setSelectedRemoteRelic(null)}
-                    className="qm-btn-ghost rounded-full px-4 cursor-pointer"
+                    className="qm-btn-ghost w-full sm:w-auto rounded-full px-4 cursor-pointer"
                   >
                     Return to Local Draft
                   </button>
@@ -2331,7 +2449,7 @@ export function KeeperWorkspace() {
                             clearFieldError('fullName');
                             updateDraft((d) => ({ ...d, fullName: e.target.value }));
                           }}
-                          className="qm-input font-body text-[15px] text-[#1C1A17]"
+                          className="qm-input font-body text-base sm:text-[15px] text-[#1C1A17]"
                         />
                         <FieldError id="error-fullname" message={fieldErrors.fullName} />
                       </div>
@@ -2418,7 +2536,7 @@ export function KeeperWorkspace() {
                                   clearFieldError('birthMmdd');
                                   updateDraft((d) => ({ ...d, birthMmdd: e.target.value }));
                                 }}
-                                className="qm-input font-body text-[15px] text-[#1C1A17] tabular-nums"
+                                className="qm-input font-body text-base sm:text-[15px] text-[#1C1A17] tabular-nums"
                               />
                               <FieldError id="error-birth-mmdd" message={fieldErrors.birthMmdd} />
                             </div>
@@ -2444,7 +2562,7 @@ export function KeeperWorkspace() {
                                   clearFieldError('deathMmdd');
                                   updateDraft((d) => ({ ...d, deathMmdd: e.target.value }));
                                 }}
-                                className="qm-input font-body text-[15px] text-[#1C1A17] tabular-nums"
+                                className="qm-input font-body text-base sm:text-[15px] text-[#1C1A17] tabular-nums"
                               />
                               <FieldError id="error-death-mmdd" message={fieldErrors.deathMmdd} />
                             </div>
@@ -2839,7 +2957,7 @@ export function KeeperWorkspace() {
                                     ),
                                   }))
                                 }
-                                className="qm-input font-body text-[15px] text-[#1C1A17]"
+                                className="qm-input font-body text-base sm:text-[15px] text-[#1C1A17]"
                               />
                             </label>
                           </div>
@@ -2860,7 +2978,7 @@ export function KeeperWorkspace() {
                                   ),
                                 }))
                               }
-                              className="qm-textarea font-body text-[15px] text-[#1C1A17]"
+                              className="qm-textarea font-body text-base sm:text-[15px] text-[#1C1A17]"
                             />
                           </label>
                         </article>

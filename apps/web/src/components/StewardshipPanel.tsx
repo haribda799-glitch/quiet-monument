@@ -103,22 +103,22 @@ export function PendingInheritanceClaimBanner({
   return (
     <div
       role="alert"
-      className="bg-[#FFF1C2] border border-[#D4B45A] rounded-xl px-5 py-4 flex flex-col gap-3 text-[#5C4400]"
+      className="bg-[#FFF1C2] border border-[#D4B45A] rounded-xl px-4 sm:px-5 py-4 flex flex-col gap-3 text-[#5C4400] min-w-0"
     >
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 min-w-0">
         <div className="flex flex-col gap-1 min-w-0">
-          <span className="font-body text-[14px] font-semibold text-[#4A3600]">
+          <span className="font-body text-[14px] font-semibold text-[#4A3600] break-words">
             Pending handover claim on Archive #{padded}
           </span>
-          <p className="font-body text-[14px] leading-relaxed text-[#5C4400] text-pretty">
+          <p className="font-body text-[14px] leading-relaxed text-[#5C4400] text-pretty break-words">
             Successor{' '}
-            <span className="font-label text-[13px] tabular-nums">
+            <span className="font-label text-[13px] tabular-nums break-all">
               {formatShortAddress(claim.claimant)}
             </span>{' '}
             started a 30-day handover on {chainName}. If you are still caring for this monument,
             cancel the claim below or publish any update to stop it automatically.
           </p>
-          <p className="font-body text-[13px] text-[#5C4400]/90">
+          <p className="font-body text-[13px] text-[#5C4400]/90 break-words">
             Earliest handover date: <strong>{formatUnlockDate(claim.unlockAt)}</strong> (
             {formatRemainingDays(claim.unlockAt)})
           </p>
@@ -129,7 +129,7 @@ export function PendingInheritanceClaimBanner({
             type="button"
             disabled={isCancelling}
             onClick={onCancelClaim}
-            className="shrink-0 min-h-[40px] rounded-full px-4 py-2 bg-[#4A3600] text-[#FFF9E8] font-body text-[14px] font-medium hover:bg-[#3A2A00] disabled:opacity-60 transition-colors cursor-pointer"
+            className="w-full sm:w-auto shrink-0 min-h-[44px] rounded-full px-4 py-2 bg-[#4A3600] text-[#FFF9E8] font-body text-[14px] font-medium hover:bg-[#3A2A00] disabled:opacity-60 transition-colors cursor-pointer"
           >
             {isCancelling ? 'Cancelling...' : 'Cancel Inheritance Claim'}
           </button>
@@ -325,7 +325,7 @@ export function StewardshipSuccessionPanel({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#EFEAE0]/50 transition-colors cursor-pointer"
+        className="w-full min-h-[56px] px-4 sm:px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#EFEAE0]/50 transition-colors cursor-pointer"
       >
         <div className="flex flex-col gap-0.5 min-w-0">
           <span className="font-body text-[15px] font-semibold text-[#1C1A17]">
@@ -341,7 +341,7 @@ export function StewardshipSuccessionPanel({
       </button>
 
       {open && (
-        <div className="border-t border-[#D9D0BE] px-5 py-5 flex flex-col gap-6">
+        <div className="border-t border-[#D9D0BE] px-4 sm:px-5 py-5 flex flex-col gap-6 min-w-0">
           {claim?.active && (
             <PendingInheritanceClaimBanner
               relicId={record.relicId}
@@ -391,12 +391,12 @@ export function StewardshipSuccessionPanel({
                 placeholder="0x... (optional)"
                 spellCheck={false}
                 autoComplete="off"
-                className="qm-input flex-1 font-label text-[13px] text-[#1C1A17]"
+                className="qm-input flex-1 font-label text-base sm:text-[13px] text-[#1C1A17]"
               />
               <button
                 type="submit"
                 disabled={busyAction !== null}
-                className="qm-btn-secondary shrink-0 rounded-full px-5 cursor-pointer disabled:opacity-60"
+                className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-full px-5 cursor-pointer disabled:opacity-60"
               >
                 {busyAction === 'guardian' ? 'Saving...' : 'Update Successor'}
               </button>
@@ -405,7 +405,7 @@ export function StewardshipSuccessionPanel({
                   type="button"
                   disabled={busyAction !== null}
                   onClick={() => void handleClearGuardian()}
-                  className="qm-btn-secondary shrink-0 rounded-full px-4 text-[#5A5247] cursor-pointer disabled:opacity-60"
+                  className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-full px-4 text-[#5A5247] cursor-pointer disabled:opacity-60"
                 >
                   Clear
                 </button>
@@ -416,7 +416,7 @@ export function StewardshipSuccessionPanel({
           <div className="border-t border-[#D9D0BE]" aria-hidden="true" />
 
           {/* 2. Two-Step Keepership Transfer */}
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3 min-w-0">
             <div className="flex flex-col gap-0.5">
               <h3 className="font-body text-[14px] font-semibold text-[#1C1A17]">
                 Transfer Keepership (Two-Step)
@@ -428,12 +428,12 @@ export function StewardshipSuccessionPanel({
             </div>
 
             {pendingKeeper !== ZERO_ADDRESS ? (
-              <div className="px-4 py-3 bg-[#F5F0E6] border border-[#D9D0BE] rounded-lg flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-col gap-0.5">
+              <div className="px-4 py-3 bg-[#F5F0E6] border border-[#D9D0BE] rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
+                <div className="flex flex-col gap-0.5 min-w-0">
                   <span className="font-body text-[13px] font-medium text-[#1C1A17]">
                     Pending offer waiting for acceptance
                   </span>
-                  <span className="font-label text-[12px] text-[#5A5247]">
+                  <span className="font-label text-[12px] text-[#5A5247] break-all [overflow-wrap:anywhere]">
                     Recipient: {pendingKeeper}
                   </span>
                 </div>
@@ -441,7 +441,7 @@ export function StewardshipSuccessionPanel({
                   type="button"
                   disabled={busyAction !== null}
                   onClick={() => void handleCancelOffer()}
-                  className="qm-btn-secondary rounded-full px-4 cursor-pointer disabled:opacity-60"
+                  className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-full px-4 cursor-pointer disabled:opacity-60"
                 >
                   {busyAction === 'cancel-offer' ? 'Cancelling...' : 'Cancel Offer'}
                 </button>
@@ -459,12 +459,12 @@ export function StewardshipSuccessionPanel({
                   placeholder="0x... recipient account address"
                   spellCheck={false}
                   autoComplete="off"
-                  className="qm-input flex-1 font-label text-[13px] text-[#1C1A17]"
+                  className="qm-input flex-1 font-label text-base sm:text-[13px] text-[#1C1A17]"
                 />
                 <button
                   type="submit"
                   disabled={busyAction !== null}
-                  className="qm-btn-secondary shrink-0 rounded-full px-5 cursor-pointer disabled:opacity-60"
+                  className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-full px-5 cursor-pointer disabled:opacity-60"
                 >
                   {busyAction === 'offer' ? 'Offering...' : 'Offer Keepership'}
                 </button>
@@ -475,9 +475,9 @@ export function StewardshipSuccessionPanel({
           <div className="border-t border-[#D9D0BE]" aria-hidden="true" />
 
           {/* 3. Two-Step Honest Revoke */}
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-col gap-0.5">
+              <div className="flex flex-col gap-0.5 min-w-0">
                 <h3 className="font-body text-[14px] font-semibold text-[#8A2C17]">
                   Revoke Registry Record
                 </h3>
@@ -493,7 +493,7 @@ export function StewardshipSuccessionPanel({
                   setRevokeOpen((v) => !v);
                   setRevokeConfirmText('');
                 }}
-                className="font-body text-[13px] font-medium text-[#8A2C17] underline underline-offset-4 cursor-pointer"
+                className="inline-flex items-center min-h-[44px] font-body text-[13px] font-medium text-[#8A2C17] underline underline-offset-4 cursor-pointer shrink-0"
               >
                 {revokeOpen ? 'Close' : 'Revoke record...'}
               </button>
@@ -515,13 +515,13 @@ export function StewardshipSuccessionPanel({
                     onChange={(e) => setRevokeConfirmText(e.target.value)}
                     placeholder={`Type ${record.relicId} to confirm`}
                     autoComplete="off"
-                    className="qm-input flex-1 text-[14px] text-[#1C1A17]"
+                    className="qm-input flex-1 text-base sm:text-[14px] text-[#1C1A17]"
                   />
                   <button
                     type="button"
                     disabled={!revokeReady || busyAction !== null}
                     onClick={() => void handleRevoke()}
-                    className="shrink-0 min-h-[44px] rounded-full px-5 bg-[#8A2C17] text-[#FBF9F4] font-body text-[14px] font-medium hover:bg-[#6E2312] disabled:opacity-45 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                    className="w-full sm:w-auto shrink-0 min-h-[44px] rounded-full px-5 bg-[#8A2C17] text-[#FBF9F4] font-body text-[14px] font-medium hover:bg-[#6E2312] disabled:opacity-45 transition-colors cursor-pointer disabled:cursor-not-allowed"
                   >
                     {busyAction === 'revoke' ? 'Revoking...' : 'Confirm Revoke'}
                   </button>
@@ -626,13 +626,13 @@ export function EntrustedSuccessorCard({
   return (
     <section
       aria-label="Entrusted monument record"
-      className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-6 flex flex-col gap-5"
+      className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-4 sm:p-6 flex flex-col gap-5 min-w-0"
     >
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-1.5 min-w-0">
         <span className="font-body text-[13px] font-semibold text-[#7A4E2D]">
           Entrusted as Successor · {formatRelicStatusLabel(record.status)}
         </span>
-        <h1 className="font-display text-[32px] leading-tight text-[#1C1A17]">
+        <h1 className="font-display text-[26px] sm:text-[32px] leading-tight text-[#1C1A17] break-words">
           Archive #{padded} · Edition {record.edition}
         </h1>
         <p className="font-body text-[15px] text-[#5A5247] text-pretty">
@@ -657,12 +657,12 @@ export function EntrustedSuccessorCard({
         <ErrorNotice message={errorMsg} technicalDetail={technicalDetail} />
       )}
 
-      <div className="bg-[#F5F0E6]/70 border border-[#D9D0BE] rounded-xl p-5 flex flex-col gap-3">
+      <div className="bg-[#F5F0E6]/70 border border-[#D9D0BE] rounded-xl p-4 sm:p-5 flex flex-col gap-3">
         <h2 className="font-body text-[14px] font-semibold text-[#1C1A17]">
           Handover Status
         </h2>
         {hasActiveClaim ? (
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-3">
             <p className="font-body text-[14px] text-[#1C1A17] text-pretty">
               A 30-day handover claim is active. Earliest completion date:{' '}
               <strong>{formatUnlockDate(claim.unlockAt)}</strong> (
@@ -674,7 +674,7 @@ export function EntrustedSuccessorCard({
                   type="button"
                   disabled={busyAction !== null}
                   onClick={() => void handleFinalize()}
-                  className="qm-btn-primary rounded-full px-5 cursor-pointer disabled:opacity-60"
+                  className="qm-btn-primary w-full sm:w-auto rounded-full px-5 cursor-pointer disabled:opacity-60"
                 >
                   {busyAction === 'finalize' ? 'Completing...' : 'Complete Inheritance'}
                 </button>
@@ -691,7 +691,7 @@ export function EntrustedSuccessorCard({
               type="button"
               disabled={busyAction !== null || record.status === RELIC_STATUS_REVOKED}
               onClick={() => void handleInitiate()}
-              className="qm-btn-secondary shrink-0 rounded-full px-5 cursor-pointer disabled:opacity-60"
+              className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-full px-5 cursor-pointer disabled:opacity-60"
             >
               {busyAction === 'initiate' ? 'Starting...' : 'Initiate Inheritance'}
             </button>
@@ -709,21 +709,21 @@ export function EntrustedSuccessorCard({
               <button
                 type="button"
                 onClick={() => setRenounceConfirmOpen(true)}
-                className="font-body text-[13px] font-medium text-[#8A2C17] underline underline-offset-4 cursor-pointer"
+                className="inline-flex items-center min-h-[44px] font-body text-[13px] font-medium text-[#8A2C17] underline underline-offset-4 cursor-pointer"
               >
                 Step Down as Successor
               </button>
             </div>
           ) : (
-            <div className="px-4 py-3 bg-[#FDF2EE] border border-[#C97A63] rounded-lg flex flex-wrap items-center justify-between gap-3">
+            <div className="px-4 py-3 bg-[#FDF2EE] border border-[#C97A63] rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <span className="font-body text-[14px] text-[#6E2312]">
                 Confirm stepping down as successor for Archive #{padded}?
               </span>
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => setRenounceConfirmOpen(false)}
-                  className="qm-btn-secondary rounded-full px-4 cursor-pointer"
+                  className="qm-btn-secondary w-full sm:w-auto rounded-full px-4 cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -731,7 +731,7 @@ export function EntrustedSuccessorCard({
                   type="button"
                   disabled={busyAction !== null}
                   onClick={() => void handleRenounce()}
-                  className="min-h-[40px] rounded-full px-4 bg-[#8A2C17] text-[#FBF9F4] font-body text-[14px] font-medium hover:bg-[#6E2312] disabled:opacity-60 cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] rounded-full px-4 bg-[#8A2C17] text-[#FBF9F4] font-body text-[14px] font-medium hover:bg-[#6E2312] disabled:opacity-60 cursor-pointer"
                 >
                   {busyAction === 'renounce' ? 'Updating...' : 'Confirm Step Down'}
                 </button>
@@ -826,10 +826,10 @@ export function AcceptKeepershipOfferCard({
   return (
     <section
       aria-label="Accept keepership offer"
-      className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-5 flex flex-col gap-3"
+      className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-4 sm:p-5 flex flex-col gap-3 min-w-0"
     >
       <div className="flex items-start justify-between gap-3">
-        <div className="flex flex-col gap-0.5">
+        <div className="flex flex-col gap-0.5 min-w-0">
           <h2 className="font-body text-[15px] font-semibold text-[#1C1A17]">
             Accept Incoming Keepership Offer
           </h2>
@@ -841,7 +841,7 @@ export function AcceptKeepershipOfferCard({
           <button
             type="button"
             onClick={onClose}
-            className="font-body text-[13px] text-[#5A5247] hover:text-[#1C1A17] cursor-pointer"
+            className="inline-flex items-center min-h-[44px] px-2 font-body text-[13px] text-[#5A5247] hover:text-[#1C1A17] cursor-pointer shrink-0"
           >
             Close
           </button>
@@ -860,19 +860,19 @@ export function AcceptKeepershipOfferCard({
           }}
           placeholder="Archive number (e.g. 3)"
           inputMode="numeric"
-          className="qm-input flex-1 text-[14px] text-[#1C1A17]"
+          className="qm-input flex-1 text-base sm:text-[14px] text-[#1C1A17]"
         />
         <button
           type="submit"
           disabled={isChecking}
-          className="qm-btn-secondary shrink-0 rounded-full px-5 cursor-pointer disabled:opacity-60"
+          className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-full px-5 cursor-pointer disabled:opacity-60"
         >
           {isChecking ? 'Checking...' : 'Check Offer'}
         </button>
       </form>
 
       {isEligible && checkedId !== null && (
-        <div className="px-4 py-3 bg-[#EDF2EA] border border-[#B8C4AF] rounded-lg flex flex-wrap items-center justify-between gap-3">
+        <div className="px-4 py-3 bg-[#EDF2EA] border border-[#B8C4AF] rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <span className="font-body text-[14px] text-[#35442D]">
             Archive #{String(checkedId).padStart(3, '0')} is ready for your account to accept.
           </span>
@@ -880,7 +880,7 @@ export function AcceptKeepershipOfferCard({
             type="button"
             disabled={isAccepting}
             onClick={() => void handleAccept()}
-            className="qm-btn-primary rounded-full px-5 cursor-pointer disabled:opacity-60"
+            className="qm-btn-primary w-full sm:w-auto shrink-0 rounded-full px-5 cursor-pointer disabled:opacity-60"
           >
             {isAccepting ? 'Accepting...' : 'Accept Keepership'}
           </button>

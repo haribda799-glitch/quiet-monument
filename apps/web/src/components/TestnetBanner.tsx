@@ -29,7 +29,7 @@ export function TestnetBanner({ isSandbox, arweaveMode }: TestnetBannerProps) {
   return (
     <div
       role="note"
-      className="relative z-30 w-full bg-[#FFF1C2] text-[#5C4400] border-b border-[#E5D395] text-sm font-medium py-1.5 px-6 text-center"
+      className="relative z-30 w-full bg-[#FFF1C2] text-[#5C4400] border-b border-[#E5D395] text-[13px] sm:text-sm font-medium leading-snug py-1.5 px-4 sm:px-6 text-center text-pretty"
     >
       {message}
     </div>

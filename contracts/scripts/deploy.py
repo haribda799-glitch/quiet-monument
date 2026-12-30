@@ -26,7 +26,14 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from _compile import CONTRACTS_DIR, compile_registry, vyper_version  # noqa: E402
+from _compile import (  # noqa: E402
+    CONTRACTS_DIR,
+    EVM_VERSION,
+    OPTIMIZE_LEVEL,
+    build_standard_json_input,
+    compile_registry,
+    vyper_version,
+)
 from dotenv import load_dotenv  # noqa: E402
 from eth_abi import encode as abi_encode  # noqa: E402
 from eth_account import Account  # noqa: E402
@@ -37,6 +44,8 @@ NETWORKS: dict[str, dict[str, Any]] = {
     "base-mainnet": {"chain_id": 8453, "rpc_env": "BASE_MAINNET_RPC_URL", "explorer": "https://basescan.org"},
 }
 
+MAX_MINT_FEE_WEI = 10**17  # 0.1 ETH (must match FamilyRelicRegistry.MAX_MINT_FEE)
+
 REQUIRED_ABI_FUNCTIONS = {
     "create_relic",
     "publish_edition",
@@ -44,18 +53,37 @@ REQUIRED_ABI_FUNCTIONS = {
     "seal_relic",
     "revoke_relic",
     "set_co_guardian",
-    "transfer_keepership",
+    "renounce_co_guardian",
+    "offer_keepership",
+    "cancel_keepership_offer",
+    "accept_keepership",
     "initiate_inheritance",
     "cancel_inheritance",
     "finalize_inheritance",
     "get_keeper_relics",
+    "get_guardian_relics",
+    "get_relics",
+    "get_claims",
     "relics",
     "claims",
+    "pending_keepers",
     "set_mint_fee",
     "set_treasury",
     "transfer_admin",
+    "accept_admin",
+    "pending_admin",
+    "accrued_fees",
+    "withdraw_fees",
 }
-FORBIDDEN_ABI_FUNCTIONS = {"approve", "setApprovalForAll", "transferFrom", "safeTransferFrom"}
+FORBIDDEN_ABI_FUNCTIONS = {
+    "approve",
+    "setApprovalForAll",
+    "transferFrom",
+    "safeTransferFrom",
+    "getApproved",
+    "isApprovedForAll",
+    "transfer_keepership",
+}
 
 # Placeholder used ONLY for dry-run gas estimation when TREASURY_ADDRESS is unset.
 DRY_RUN_PLACEHOLDER_TREASURY = "0x000000000000000000000000000000000000dEaD"
@@ -113,11 +141,11 @@ def load_config(network: str) -> DeployConfig:
     mint_fee_wei: int | None
     try:
         mint_fee_wei = int(mint_fee_raw)
-        if mint_fee_wei < 0 or mint_fee_wei >= 2**256:
+        if mint_fee_wei < 0 or mint_fee_wei > MAX_MINT_FEE_WEI:
             raise ValueError
     except ValueError:
         mint_fee_wei = None
-        errors.append("MINT_FEE_WEI must be a non-negative integer (uint256)")
+        errors.append(f"MINT_FEE_WEI must be an integer between 0 and {MAX_MINT_FEE_WEI} wei (0.1 ETH)")
 
     return DeployConfig(
         network=network,
@@ -138,15 +166,59 @@ def validate_abi(abi: list[dict[str, Any]]) -> list[str]:
         problems.append(f"ABI missing required functions: {sorted(missing)}")
     leaked = FORBIDDEN_ABI_FUNCTIONS & names
     if leaked:
-        problems.append(f"ABI exposes forbidden tradable functions: {sorted(leaked)}")
+        problems.append(f"ABI exposes forbidden functions: {sorted(leaked)}")
     ctor = [e for e in abi if e.get("type") == "constructor"]
     if not ctor or [i["type"] for i in ctor[0].get("inputs", [])] != ["address", "uint256"]:
         problems.append("constructor signature must be (address treasury, uint256 mint_fee)")
     return problems
 
 
+def encode_constructor_args(treasury: str, mint_fee_wei: int) -> str:
+    return "0x" + abi_encode(["address", "uint256"], [treasury, mint_fee_wei]).hex()
+
+
+def format_tx_hash(raw_hex: str) -> str:
+    return raw_hex if raw_hex.startswith("0x") else f"0x{raw_hex}"
+
+
 def build_init_code(bytecode: str, treasury: str, mint_fee_wei: int) -> bytes:
     return bytes.fromhex(bytecode[2:]) + abi_encode(["address", "uint256"], [treasury, mint_fee_wei])
+
+
+def write_deployment_artifacts(
+    out_dir: Path,
+    network: str,
+    entry: dict[str, Any],
+    solc_input: dict[str, Any],
+) -> tuple[Path, Path]:
+    """
+    Write `<network>.json` (preserving prior deployments in `history`) and the
+    sibling `<network>.solc-input.json` standard-JSON verification file.
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    deployment_path = out_dir / f"{network}.json"
+    solc_input_path = out_dir / f"{network}.solc-input.json"
+
+    history: list[dict[str, Any]] = []
+    if deployment_path.exists():
+        existing = json.loads(deployment_path.read_text(encoding="utf-8"))
+        if isinstance(existing, dict):
+            prior_history = existing.get("history")
+            if isinstance(prior_history, list):
+                history.extend(prior_history)
+            if "address" in existing:
+                archived = {k: v for k, v in existing.items() if k != "history"}
+                history.append(archived)
+
+    payload = {
+        **entry,
+        "tx_hash": format_tx_hash(str(entry["tx_hash"])),
+        "verification_input": solc_input_path.name,
+        "history": history,
+    }
+    deployment_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    solc_input_path.write_text(json.dumps(solc_input, indent=2) + "\n", encoding="utf-8")
+    return deployment_path, solc_input_path
 
 
 def intrinsic_create_gas(init_code: bytes) -> int:
@@ -187,7 +259,7 @@ def main() -> int:
     args = parser.parse_args()
 
     print(f"== FamilyRelicRegistry deployment ({args.network}{', DRY RUN' if args.dry_run else ''}) ==")
-    print(f"vyper {vyper_version()}")
+    print(f"vyper {vyper_version()} (evm={EVM_VERSION}, optimize={OPTIMIZE_LEVEL})")
 
     abi, bytecode, compiler_warnings = compile_registry()
     print(f"compiled: {(len(bytecode) - 2) // 2} bytes of init bytecode")
@@ -200,7 +272,7 @@ def main() -> int:
         for p in abi_problems:
             print(f"ABI error: {p}", file=sys.stderr)
         return 1
-    print(f"ABI ok: {sum(1 for e in abi if e.get('type') == 'function')} functions, no ERC-721 trading surface")
+    print(f"ABI ok: {sum(1 for e in abi if e.get('type') == 'function')} functions, no forbidden methods")
 
     cfg = load_config(args.network)
     if cfg.errors:
@@ -216,6 +288,7 @@ def main() -> int:
     treasury = cfg.treasury or DRY_RUN_PLACEHOLDER_TREASURY
     mint_fee = cfg.mint_fee_wei if cfg.mint_fee_wei is not None else 0
     print(f"constructor args: treasury={treasury}{' (placeholder)' if cfg.treasury is None else ''}, mint_fee={mint_fee} wei")
+    print(f"encoded constructor args: {encode_constructor_args(treasury, mint_fee)}")
     if cfg.deployer_address:
         print(f"deployer / admin: {cfg.deployer_address}")
 
@@ -269,7 +342,8 @@ def main() -> int:
     )
     signed = account.sign_transaction(tx)
     tx_hash = w3.eth.send_raw_transaction(signed.raw_transaction)
-    print(f"sent deployment tx: {tx_hash.hex()}")
+    tx_hash_hex = format_tx_hash(tx_hash.hex())
+    print(f"sent deployment tx: {tx_hash_hex}")
     receipt = w3.eth.wait_for_transaction_receipt(tx_hash, timeout=300)
     if receipt.status != 1:
         print("deployment reverted", file=sys.stderr)
@@ -279,26 +353,29 @@ def main() -> int:
     print(f"deployed FamilyRelicRegistry at {address} (gas used {receipt.gasUsed:,})")
     print(f"explorer: {NETWORKS[args.network]['explorer']}/address/{address}")
 
-    out_dir = CONTRACTS_DIR / "deployments"
-    out_dir.mkdir(exist_ok=True)
-    (out_dir / f"{args.network}.json").write_text(
-        json.dumps(
-            {
-                "network": args.network,
-                "chain_id": cfg.chain_id,
-                "address": address,
-                "tx_hash": tx_hash.hex(),
-                "block_number": receipt.blockNumber,
-                "admin": account.address,
-                "treasury": cfg.treasury,
-                "mint_fee_wei": cfg.mint_fee_wei,
-                "vyper_version": vyper_version(),
-            },
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
+    solc_input = build_standard_json_input()
+    entry = {
+        "network": args.network,
+        "chain_id": cfg.chain_id,
+        "address": address,
+        "tx_hash": tx_hash_hex,
+        "block_number": receipt.blockNumber,
+        "admin": account.address,
+        "treasury": cfg.treasury,
+        "mint_fee_wei": cfg.mint_fee_wei,
+        "vyper_version": vyper_version(),
+        "evm_version": EVM_VERSION,
+        "optimize": OPTIMIZE_LEVEL,
+        "constructor_args": encode_constructor_args(cfg.treasury, cfg.mint_fee_wei),
+    }
+    dep_path, solc_path = write_deployment_artifacts(
+        CONTRACTS_DIR / "deployments",
+        args.network,
+        entry,
+        solc_input,
     )
+    print(f"wrote deployment record: {dep_path.relative_to(CONTRACTS_DIR.parent)}")
+    print(f"wrote verification input: {solc_path.relative_to(CONTRACTS_DIR.parent)}")
     return 0
 
 

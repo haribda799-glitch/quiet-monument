@@ -157,6 +157,50 @@
     "type": "event"
   },
   {
+    "name": "KeepershipOffered",
+    "inputs": [
+      {
+        "name": "relic_id",
+        "type": "uint256",
+        "indexed": true
+      },
+      {
+        "name": "current_keeper",
+        "type": "address",
+        "indexed": true
+      },
+      {
+        "name": "proposed_keeper",
+        "type": "address",
+        "indexed": true
+      }
+    ],
+    "anonymous": false,
+    "type": "event"
+  },
+  {
+    "name": "KeepershipOfferCancelled",
+    "inputs": [
+      {
+        "name": "relic_id",
+        "type": "uint256",
+        "indexed": true
+      },
+      {
+        "name": "keeper",
+        "type": "address",
+        "indexed": true
+      },
+      {
+        "name": "cancelled_proposed_keeper",
+        "type": "address",
+        "indexed": true
+      }
+    ],
+    "anonymous": false,
+    "type": "event"
+  },
+  {
     "name": "KeeperTransferred",
     "inputs": [
       {
@@ -192,14 +236,14 @@
         "indexed": true
       },
       {
-        "name": "claimant",
+        "name": "keeper",
         "type": "address",
         "indexed": true
       },
       {
-        "name": "initiated_at",
-        "type": "uint256",
-        "indexed": false
+        "name": "claimant",
+        "type": "address",
+        "indexed": true
       },
       {
         "name": "unlock_at",
@@ -267,6 +311,23 @@
     "type": "event"
   },
   {
+    "name": "AdminTransferStarted",
+    "inputs": [
+      {
+        "name": "current_admin",
+        "type": "address",
+        "indexed": true
+      },
+      {
+        "name": "pending_admin",
+        "type": "address",
+        "indexed": true
+      }
+    ],
+    "anonymous": false,
+    "type": "event"
+  },
+  {
     "name": "AdminTransferred",
     "inputs": [
       {
@@ -278,6 +339,23 @@
         "name": "new_admin",
         "type": "address",
         "indexed": true
+      }
+    ],
+    "anonymous": false,
+    "type": "event"
+  },
+  {
+    "name": "FeesWithdrawn",
+    "inputs": [
+      {
+        "name": "treasury",
+        "type": "address",
+        "indexed": true
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "indexed": false
       }
     ],
     "anonymous": false,
@@ -395,7 +473,19 @@
   {
     "stateMutability": "nonpayable",
     "type": "function",
-    "name": "transfer_keepership",
+    "name": "renounce_co_guardian",
+    "inputs": [
+      {
+        "name": "relic_id",
+        "type": "uint256"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "stateMutability": "nonpayable",
+    "type": "function",
+    "name": "offer_keepership",
     "inputs": [
       {
         "name": "relic_id",
@@ -404,6 +494,30 @@
       {
         "name": "new_keeper",
         "type": "address"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "stateMutability": "nonpayable",
+    "type": "function",
+    "name": "cancel_keepership_offer",
+    "inputs": [
+      {
+        "name": "relic_id",
+        "type": "uint256"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "stateMutability": "nonpayable",
+    "type": "function",
+    "name": "accept_keepership",
+    "inputs": [
+      {
+        "name": "relic_id",
+        "type": "uint256"
       }
     ],
     "outputs": []
@@ -462,6 +576,113 @@
     ]
   },
   {
+    "stateMutability": "view",
+    "type": "function",
+    "name": "get_guardian_relics",
+    "inputs": [
+      {
+        "name": "guardian",
+        "type": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256[]"
+      }
+    ]
+  },
+  {
+    "stateMutability": "view",
+    "type": "function",
+    "name": "get_relics",
+    "inputs": [
+      {
+        "name": "ids",
+        "type": "uint256[]"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple[]",
+        "components": [
+          {
+            "name": "keeper",
+            "type": "address"
+          },
+          {
+            "name": "co_guardian",
+            "type": "address"
+          },
+          {
+            "name": "primary_uri",
+            "type": "string"
+          },
+          {
+            "name": "mirror_uri",
+            "type": "string"
+          },
+          {
+            "name": "content_hash",
+            "type": "bytes32"
+          },
+          {
+            "name": "edition",
+            "type": "uint32"
+          },
+          {
+            "name": "status",
+            "type": "uint8"
+          },
+          {
+            "name": "created_at",
+            "type": "uint256"
+          },
+          {
+            "name": "updated_at",
+            "type": "uint256"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "stateMutability": "view",
+    "type": "function",
+    "name": "get_claims",
+    "inputs": [
+      {
+        "name": "ids",
+        "type": "uint256[]"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple[]",
+        "components": [
+          {
+            "name": "claimant",
+            "type": "address"
+          },
+          {
+            "name": "initiated_at",
+            "type": "uint256"
+          },
+          {
+            "name": "unlock_at",
+            "type": "uint256"
+          },
+          {
+            "name": "active",
+            "type": "bool"
+          }
+        ]
+      }
+    ]
+  },
+  {
     "stateMutability": "nonpayable",
     "type": "function",
     "name": "set_mint_fee",
@@ -495,6 +716,20 @@
         "type": "address"
       }
     ],
+    "outputs": []
+  },
+  {
+    "stateMutability": "nonpayable",
+    "type": "function",
+    "name": "accept_admin",
+    "inputs": [],
+    "outputs": []
+  },
+  {
+    "stateMutability": "nonpayable",
+    "type": "function",
+    "name": "withdraw_fees",
+    "inputs": [],
     "outputs": []
   },
   {
@@ -560,7 +795,43 @@
   {
     "stateMutability": "view",
     "type": "function",
+    "name": "MAX_BATCH_QUERY",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256"
+      }
+    ]
+  },
+  {
+    "stateMutability": "view",
+    "type": "function",
+    "name": "MAX_MINT_FEE",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256"
+      }
+    ]
+  },
+  {
+    "stateMutability": "view",
+    "type": "function",
     "name": "admin",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address"
+      }
+    ]
+  },
+  {
+    "stateMutability": "view",
+    "type": "function",
+    "name": "pending_admin",
     "inputs": [],
     "outputs": [
       {
@@ -585,6 +856,18 @@
     "stateMutability": "view",
     "type": "function",
     "name": "mint_fee",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256"
+      }
+    ]
+  },
+  {
+    "stateMutability": "view",
+    "type": "function",
+    "name": "accrued_fees",
     "inputs": [],
     "outputs": [
       {
@@ -692,6 +975,23 @@
             "type": "bool"
           }
         ]
+      }
+    ]
+  },
+  {
+    "stateMutability": "view",
+    "type": "function",
+    "name": "pending_keepers",
+    "inputs": [
+      {
+        "name": "arg0",
+        "type": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address"
       }
     ]
   },

@@ -1,11 +1,28 @@
 {
   "network": "base-sepolia",
   "chain_id": 84532,
-  "address": "0xBD1589A71e4262d6A8B8BB5d6bC202205117AE2e",
-  "tx_hash": "320d25837c985d840495a5c519adeb1879c824540cbe7cf884d103acff5d637e",
-  "block_number": 76533137,
+  "address": "0x40F12D8EBE4Fd32F665Db316170E0D0e8C013B11",
+  "tx_hash": "0x497dc6e56d9a60a84099f44ac1c8adc2e19263dd32e860e2d13097e9b19eb95a",
+  "block_number": 78292861,
   "admin": "0x12123406582b09f364BF7fDb6FF83839bb661c0B",
   "treasury": "0x12123406582b09f364BF7fDb6FF83839bb661c0B",
   "mint_fee_wei": 0,
-  "vyper_version": "0.4.3"
+  "vyper_version": "0.4.3",
+  "evm_version": "prague",
+  "optimize": "gas",
+  "constructor_args": "0x00000000000000000000000012123406582b09f364bf7fdb6ff83839bb661c0b0000000000000000000000000000000000000000000000000000000000000000",
+  "verification_input": "base-sepolia.solc-input.json",
+  "history": [
+    {
+      "network": "base-sepolia",
+      "chain_id": 84532,
+      "address": "0xBD1589A71e4262d6A8B8BB5d6bC202205117AE2e",
+      "tx_hash": "320d25837c985d840495a5c519adeb1879c824540cbe7cf884d103acff5d637e",
+      "block_number": 76533137,
+      "admin": "0x12123406582b09f364BF7fDb6FF83839bb661c0B",
+      "treasury": "0x12123406582b09f364BF7fDb6FF83839bb661c0B",
+      "mint_fee_wei": 0,
+      "vyper_version": "0.4.3"
+    }
+  ]
 }

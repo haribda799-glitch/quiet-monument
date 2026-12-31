@@ -316,11 +316,11 @@ export function RelicRouteView({ relicId }: RelicRouteViewProps) {
       </header>
 
       <main className="relative z-10 w-full max-w-[580px] mx-auto my-auto py-gutter-lg sm:py-gutter-xl">
-        <div className="bg-[#FBF9F4] border border-[#D9D0BE] passport-card-shadow rounded-xl p-5 sm:p-9 min-w-0">
-          <p className="font-label text-[12px] tracking-[0.12em] uppercase text-[#7A4E2D] mb-2 break-all">
+        <div className="bg-[#FBF9F4] border border-[#D9D0BE] passport-card-shadow rounded-[14px] p-5 sm:p-9 min-w-0">
+          <p className="font-label text-[0.75rem] tracking-[0.1em] uppercase text-[#7A4E2D] mb-2 break-all">
             ARCHIVE NO. {paddedArchiveId}
           </p>
-          <h1 className="font-display text-[28px] leading-[34px] sm:text-[32px] sm:leading-[38px] tracking-[-0.015em] text-[#1C1A17] mb-2.5">
+          <h1 className="font-display qm-heading-sub text-[#1C1A17] mb-2.5">
             {autoResolving ? 'Opening Private Monument...' : 'Enter your Family Pass key'}
           </h1>
           <p className="font-body text-[15px] leading-relaxed text-[#5A5247] text-pretty mb-6">

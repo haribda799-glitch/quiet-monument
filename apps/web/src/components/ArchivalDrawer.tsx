@@ -83,7 +83,7 @@ export function ArchivalDrawer({
       />
 
       {/* Right slide-over archival paper sheet */}
-      <aside className="relative z-50 w-full max-w-[540px] h-[100dvh] max-h-[100dvh] bg-archival-sheet border-l border-archival-rule drawer-sheet-shadow flex flex-col overflow-hidden">
+      <aside className="relative z-50 w-full max-w-[540px] qm-viewport-locked bg-archival-sheet border-l border-archival-rule drawer-sheet-shadow flex flex-col">
         {/* Non-scrolling top tab header */}
         <header className="shrink-0 flex items-center justify-between border-b border-archival-rule px-4 sm:px-8 pt-4 sm:pt-6 pb-3 sm:pb-4 gap-3">
           <nav

@@ -95,7 +95,11 @@
   --error-ink: #8A2C17;
   --error-bg: #FDF2EE;
   --error-line: #C97A63;
+  --radius-surface: 14px;
+  --radius-control: 10px;
   --ease-archival: 200ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-structural: 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  --shadow-card: 0 2px 10px rgba(28, 26, 23, 0.04);
 }
 
 @layer base {
@@ -110,7 +114,41 @@
   }
 }
 
-/* Shared high-contrast form controls & buttons (16px on mobile prevents iOS Safari zoom) */
+/* Dynamic viewport heights with 100vh fallback for older mobile browsers */
+.qm-viewport-min {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.qm-viewport-locked {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+/* Fluid editorial display typography (honors OS font scaling via rem) */
+.qm-heading-landing {
+  font-size: clamp(1.875rem, 6.5vw, 3.25rem);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-weight: 400;
+}
+
+.qm-heading-section {
+  font-size: clamp(1.5rem, 5.5vw, 2.25rem);
+  line-height: 1.18;
+  letter-spacing: -0.015em;
+  font-weight: 400;
+}
+
+.qm-heading-sub {
+  font-size: clamp(1.25rem, 4.5vw, 1.75rem);
+  line-height: 1.24;
+  letter-spacing: -0.012em;
+  font-weight: 400;
+}
+
+/* Shared high-contrast form controls & buttons (1rem on mobile prevents iOS Safari zoom) */
 .qm-input,
 .qm-textarea,
 .qm-select {
@@ -119,10 +157,10 @@
   background-color: var(--surface);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 10px 14px;
+  border-radius: var(--radius-surface);
+  padding: 0.625rem 0.875rem;
   font-family: var(--font-body);
-  font-size: 16px;
+  font-size: 1rem;
   line-height: 1.45;
   transition: border-color var(--ease-archival), background-color var(--ease-archival), box-shadow var(--ease-archival);
 }
@@ -131,7 +169,7 @@
   .qm-input,
   .qm-textarea,
   .qm-select {
-    font-size: 15px;
+    font-size: 0.9375rem;
   }
 }
 
@@ -146,7 +184,8 @@
 
 .qm-input::placeholder,
 .qm-textarea::placeholder {
-  color: #6B6358;
+  color: #5E564C;
+  opacity: 1;
 }
 
 .qm-input:hover,
@@ -176,10 +215,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 0.5rem;
   min-height: 44px;
   font-family: var(--font-body);
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 500;
   line-height: 1.25;
   letter-spacing: 0;
@@ -268,6 +307,76 @@
   outline-offset: 2px;
 }
 
+/* Structural motion for MobileBottomSheet and underlined tab bar */
+@keyframes qmSheetBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes qmSheetBackdropOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes qmSheetSlideUp {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes qmSheetSlideDown {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(100%);
+  }
+}
+
+.qm-sheet-backdrop[data-state="open"] {
+  animation: qmSheetBackdropIn var(--ease-structural) both;
+}
+
+.qm-sheet-backdrop[data-state="closing"] {
+  animation: qmSheetBackdropOut 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.qm-sheet-panel {
+  max-height: 88vh;
+  max-height: 88dvh;
+  transition: transform var(--ease-structural);
+  will-change: transform;
+}
+
+.qm-sheet-panel[data-state="open"] {
+  animation: qmSheetSlideUp 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.qm-sheet-panel[data-state="closing"] {
+  animation: qmSheetSlideDown 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.qm-sheet-panel[data-dragging="true"] {
+  animation: none;
+  transition: none;
+}
+
+.qm-tab-indicator {
+  transition: transform var(--ease-structural), width var(--ease-structural);
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -276,6 +385,19 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .qm-sheet-backdrop[data-state="open"],
+  .qm-sheet-backdrop[data-state="closing"],
+  .qm-sheet-panel[data-state="open"],
+  .qm-sheet-panel[data-state="closing"] {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  .qm-sheet-panel,
+  .qm-tab-indicator {
+    transition: none !important;
   }
 }
 

@@ -70,6 +70,7 @@ import {
   type DraftPhotoAsset,
   type KeeperDraft,
 } from '../services/draftStore.js';
+import { MobileBottomSheet } from './MobileBottomSheet.js';
 import { MonumentView } from './MonumentView.js';
 import {
   AcceptKeepershipOfferCard,
@@ -80,9 +81,145 @@ import {
 import { SunlitCanvas } from './SunlitCanvas.js';
 import { TestnetBanner } from './TestnetBanner.js';
 
-type EditorSection = 'cover' | 'stories' | 'photos' | 'links';
+export type EditorSection = 'cover' | 'stories' | 'photos' | 'links';
 
 const NOTE_SOFT_LIMIT = 120;
+
+const CALENDAR_MONTH_OPTIONS = [
+  { value: '01', label: 'January' },
+  { value: '02', label: 'February' },
+  { value: '03', label: 'March' },
+  { value: '04', label: 'April' },
+  { value: '05', label: 'May' },
+  { value: '06', label: 'June' },
+  { value: '07', label: 'July' },
+  { value: '08', label: 'August' },
+  { value: '09', label: 'September' },
+  { value: '10', label: 'October' },
+  { value: '11', label: 'November' },
+  { value: '12', label: 'December' },
+] as const;
+
+/**
+ * Hides the 1-line Monument Cover intro once the Keeper has entered a name.
+ */
+export function shouldShowCoverIntro(fullName: string): boolean {
+  return fullName.trim().length === 0;
+}
+
+export interface MobileSectionTabDescriptor {
+  id: EditorSection;
+  label: string;
+  count: number;
+  isReady?: boolean;
+}
+
+/**
+ * Builds the non-linear mobile underlined section tabs with readiness and item counts.
+ */
+export function buildMobileSectionTabs(
+  draft: Pick<KeeperDraft, 'fullName' | 'portrait' | 'stories' | 'photos' | 'links'> | null,
+): MobileSectionTabDescriptor[] {
+  const coverReady =
+    draft !== null && draft.fullName.trim().length > 0 && draft.portrait !== null;
+  const storiesCount = draft?.stories.length ?? 0;
+  const photosCount = draft?.photos.length ?? 0;
+  const linksCount = draft?.links.length ?? 0;
+
+  return [
+    { id: 'cover', label: 'Cover', count: 0, isReady: coverReady },
+    { id: 'stories', label: `Stories (${storiesCount})`, count: storiesCount },
+    { id: 'photos', label: `Photos (${photosCount})`, count: photosCount },
+    { id: 'links', label: `Links (${linksCount})`, count: linksCount },
+  ];
+}
+
+export function parseMmDdParts(mmdd: string): { month: string; day: string } {
+  const trimmed = mmdd.trim();
+  if (trimmed.length === 0) {
+    return { month: '', day: '' };
+  }
+  const dashIndex = trimmed.indexOf('-');
+  if (dashIndex === -1) {
+    return { month: '', day: trimmed.replace(/\D/g, '').slice(0, 2) };
+  }
+  const rawMonth = trimmed.slice(0, dashIndex).replace(/\D/g, '').slice(0, 2);
+  const rawDay = trimmed.slice(dashIndex + 1).replace(/\D/g, '').slice(0, 2);
+  return { month: rawMonth, day: rawDay };
+}
+
+export function combineMmDdParts(month: string, day: string, padDay = false): string {
+  const cleanMonth = month.replace(/\D/g, '').slice(0, 2);
+  let cleanDay = day.replace(/\D/g, '').slice(0, 2);
+  if (padDay && cleanDay.length === 1 && cleanDay !== '0') {
+    cleanDay = `0${cleanDay}`;
+  }
+  if (cleanMonth.length === 0 && cleanDay.length === 0) {
+    return '';
+  }
+  return `${cleanMonth}-${cleanDay}`;
+}
+
+export function MobileSectionTabs({
+  tabs,
+  activeSection,
+  onSelectSection,
+}: {
+  tabs: MobileSectionTabDescriptor[];
+  activeSection: EditorSection;
+  onSelectSection: (section: EditorSection) => void;
+}) {
+  const activeIndex = Math.max(
+    0,
+    tabs.findIndex((tab) => tab.id === activeSection),
+  );
+  const indicatorWidthPct = tabs.length > 0 ? 100 / tabs.length : 25;
+
+  return (
+    <nav
+      aria-label="Monument sections mobile"
+      className="md:hidden relative z-10 w-full bg-[#FBF9F4] border-b border-[#D9D0BE] px-1.5"
+    >
+      <div role="tablist" className="relative grid grid-cols-4">
+        {tabs.map((tab) => {
+          const isActive = tab.id === activeSection;
+          return (
+            <button
+              key={`mobile-sec-${tab.id}`}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => onSelectSection(tab.id)}
+              className={`min-h-[44px] px-1 py-2.5 flex items-center justify-center gap-1 font-body text-[0.8125rem] tabular-nums transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#7A4E2D] ${
+                isActive
+                  ? 'text-[#1C1A17] font-semibold'
+                  : 'text-[#5A5247] font-normal hover:text-[#1C1A17]'
+              }`}
+            >
+              <span className="truncate">{tab.label}</span>
+              {tab.id === 'cover' && tab.isReady === true && (
+                <span
+                  aria-label="Cover ready"
+                  className="w-1.5 h-1.5 rounded-full bg-[#5B704E] shrink-0"
+                />
+              )}
+            </button>
+          );
+        })}
+
+        <span
+          aria-hidden="true"
+          className="qm-tab-indicator pointer-events-none absolute bottom-0 left-0 h-[2px] bg-[#7A4E2D] rounded-full"
+          style={{
+            width: `${indicatorWidthPct}%`,
+            transform: `translateX(${activeIndex * 100}%)`,
+          }}
+        />
+      </div>
+    </nav>
+  );
+}
 
 function formatByteSize(bytes: number): string {
   if (bytes < 1024) {
@@ -331,6 +468,9 @@ export function KeeperWorkspace() {
   const [draftMenuOpen, setDraftMenuOpen] = useState(false);
   const [keeperMenuOpen, setKeeperMenuOpen] = useState(false);
   const [mobileShelfOpen, setMobileShelfOpen] = useState(false);
+  const [mobileAccountOpen, setMobileAccountOpen] = useState(false);
+  const [mobilePreviewOpen, setMobilePreviewOpen] = useState(false);
+  const [hasPendingSave, setHasPendingSave] = useState(false);
 
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const portraitInputRef = useRef<HTMLInputElement | null>(null);
@@ -360,9 +500,9 @@ export function KeeperWorkspace() {
     setRestoreError(null);
   }, [selectedRemoteRelic?.relicId]);
 
-  // Close top-bar dropdowns and mobile shelf drawer on outside click or Escape
+  // Close desktop top-bar dropdowns on outside click or Escape
   useEffect(() => {
-    if (!draftMenuOpen && !keeperMenuOpen && !mobileShelfOpen) return;
+    if (!draftMenuOpen && !keeperMenuOpen) return;
 
     const handlePointerDown = (event: MouseEvent) => {
       const target = event.target as Node | null;
@@ -378,7 +518,6 @@ export function KeeperWorkspace() {
       if (event.key === 'Escape') {
         setDraftMenuOpen(false);
         setKeeperMenuOpen(false);
-        setMobileShelfOpen(false);
       }
     };
 
@@ -388,7 +527,7 @@ export function KeeperWorkspace() {
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [draftMenuOpen, keeperMenuOpen, mobileShelfOpen]);
+  }, [draftMenuOpen, keeperMenuOpen]);
 
   // Load Family Shelf on mount or when ?draft=<id> changes
   useEffect(() => {
@@ -824,6 +963,7 @@ export function KeeperWorkspace() {
       saveTimerRef.current = null;
     }
     const saved = await saveDraft(nextDraft);
+    setHasPendingSave(false);
     setLastSavedIso(saved.updatedAtIso);
     const refreshed = await listDrafts();
     setShelf(refreshed);
@@ -849,11 +989,18 @@ export function KeeperWorkspace() {
         if (saveTimerRef.current !== null) {
           clearTimeout(saveTimerRef.current);
         }
+        setHasPendingSave(true);
         if (immediate) {
-          void saveDraft(next).then((saved) => setLastSavedIso(saved.updatedAtIso));
+          void saveDraft(next).then((saved) => {
+            setHasPendingSave(false);
+            setLastSavedIso(saved.updatedAtIso);
+          });
         } else {
           saveTimerRef.current = setTimeout(() => {
-            void saveDraft(next).then((saved) => setLastSavedIso(saved.updatedAtIso));
+            void saveDraft(next).then((saved) => {
+              setHasPendingSave(false);
+              setLastSavedIso(saved.updatedAtIso);
+            });
           }, 260);
         }
         return next;
@@ -911,6 +1058,7 @@ export function KeeperWorkspace() {
   const handleNewMonument = async () => {
     setDraftMenuOpen(false);
     setMobileShelfOpen(false);
+    setMobileAccountOpen(false);
     setErrorBanner(null);
     setFieldErrors({});
     setStatusNotice(null);
@@ -1043,6 +1191,7 @@ export function KeeperWorkspace() {
 
   const handleSaveDraftLocally = async () => {
     setDraftMenuOpen(false);
+    setMobileAccountOpen(false);
     if (activeDraft === null) return;
     setErrorBanner(null);
     try {
@@ -1058,6 +1207,7 @@ export function KeeperWorkspace() {
 
   const handleImportDraftFile = async (event: ChangeEvent<HTMLInputElement>) => {
     setDraftMenuOpen(false);
+    setMobileAccountOpen(false);
     const file = event.target.files?.[0];
     event.target.value = '';
     if (file === undefined) return;
@@ -1325,15 +1475,159 @@ export function KeeperWorkspace() {
     },
   ];
 
-  const renderSidebarContents = () => (
+  const mobileSectionTabs = buildMobileSectionTabs(activeDraft);
+
+  const liveMobilePreview = useMemo(() => {
+    if (activeDraft === null) {
+      return null;
+    }
+    const birthDisplay = activeDraft.birthDateDisplay.trim();
+    const deathDisplay = activeDraft.deathDateDisplay.trim();
+    const manifest: RelicManifest = {
+      schema_version: '1.0',
+      relic_meta: {
+        edition: activeDraft.sealedMeta?.edition ?? 1,
+        created_at_iso: activeDraft.updatedAtIso,
+        language: activeDraft.language,
+      },
+      core: {
+        full_name:
+          activeDraft.fullName.trim().length > 0
+            ? activeDraft.fullName.trim()
+            : 'Untitled monument',
+        birth_date_display: birthDisplay.length > 0 ? birthDisplay : 'Born',
+        death_date_display: deathDisplay.length > 0 ? deathDisplay : 'Passed',
+        ...(activeDraft.enableCalendarReminder && activeDraft.birthMmdd.trim().length > 0
+          ? { birth_mmdd: activeDraft.birthMmdd.trim() }
+          : {}),
+        ...(activeDraft.enableCalendarReminder && activeDraft.deathMmdd.trim().length > 0
+          ? { death_mmdd: activeDraft.deathMmdd.trim() }
+          : {}),
+        ...(activeDraft.note.trim().length > 0 ? { note: activeDraft.note.trim() } : {}),
+        portrait: {
+          original_path: activeDraft.portrait?.path ?? 'media/portrait_placeholder',
+          mime: activeDraft.portrait?.mime ?? 'image/jpeg',
+          sha256: '0'.repeat(64),
+        },
+        ...(activeDraft.voice !== null
+          ? {
+              voice: {
+                original_path: activeDraft.voice.path,
+                duration_sec: activeDraft.voice.durationSec,
+                ...(activeDraft.voice.transcript.trim().length > 0
+                  ? { transcript: activeDraft.voice.transcript.trim() }
+                  : {}),
+                mime: activeDraft.voice.mime,
+                sha256: '0'.repeat(64),
+              },
+            }
+          : {}),
+      },
+      ...(activeDraft.stories.length > 0
+        ? {
+            stories: activeDraft.stories.map((s) => ({
+              id: s.id,
+              period_display: s.period_display.trim() || 'Chapter',
+              title: s.title.trim() || 'Untitled story',
+              text: s.text.trim(),
+            })),
+          }
+        : {}),
+      ...(activeDraft.photos.length > 0
+        ? {
+            photos: activeDraft.photos.map((p) => ({
+              id: p.id,
+              date_display: p.date_display.trim(),
+              people: p.people.trim(),
+              story: p.story.trim(),
+              original_path: p.path,
+              mime: p.mime,
+              sha256: '0'.repeat(64),
+            })),
+          }
+        : {}),
+      ...(activeDraft.links.length > 0
+        ? {
+            links: activeDraft.links.map((l) => ({
+              id: l.id,
+              label: l.label.trim() || l.url.trim() || 'Link',
+              url: l.url.trim(),
+            })),
+          }
+        : {}),
+      extensions_v2: { inner_circle: [], time_capsules: [] },
+    };
+
+    const mediaUrls: Record<string, string> = {
+      ...photoPreviewUrls,
+      ...(activeDraft.portrait !== null && portraitPreviewUrl !== null
+        ? { [activeDraft.portrait.path]: portraitPreviewUrl }
+        : {}),
+      ...(activeDraft.voice !== null && voicePreviewUrl !== null
+        ? { [activeDraft.voice.path]: voicePreviewUrl }
+        : {}),
+    };
+
+    const archiveNumber = activeDraft.sealedMeta
+      ? String(activeDraft.sealedMeta.relicId).padStart(3, '0')
+      : 'DRAFT';
+
+    return {
+      manifest,
+      mediaUrls,
+      deed: {
+        archiveNumber,
+        keeperDisplay: 'Family Keeper (Preview)',
+        statusLabel: activeDraft.sealedMeta ? 'Sealed Preview' : 'Local Draft Preview',
+        dualArchivingLabel: 'Preview before permanent sealing',
+        primaryUri: activeDraft.sealedMeta?.primaryUri ?? 'Pending permanent archiving',
+        mirrorUri: activeDraft.sealedMeta?.mirrorUri ?? '',
+        contentHash: activeDraft.sealedMeta?.contentHash ?? (`0x${'0'.repeat(64)}` as const),
+        registryRelicId: activeDraft.sealedMeta
+          ? String(activeDraft.sealedMeta.relicId)
+          : 'Draft',
+        networkLabel: registry.networkLabel,
+        ...(registry.registryAddress !== null
+          ? {
+              registryAddress: registry.registryAddress,
+              registryExplorerUrl: buildAddressExplorerUrl(
+                registry.registryAddress,
+                networkConfig.explorerBaseUrl,
+              ),
+            }
+          : {}),
+      },
+      relicId: `live-preview-${activeDraft.id}`,
+    };
+  }, [
+    activeDraft,
+    networkConfig.explorerBaseUrl,
+    photoPreviewUrls,
+    portraitPreviewUrl,
+    registry.networkLabel,
+    registry.registryAddress,
+    voicePreviewUrl,
+  ]);
+
+  const isEditingLocalDraft =
+    activeDraft !== null &&
+    selectedRemoteRelic === null &&
+    selectedGuardianRelic === null &&
+    !acceptOfferOpen;
+
+  const mobileNeedsAttention =
+    hasPendingSave ||
+    (!registry.isSandbox && session.authenticated && !session.isOnTargetChain);
+
+  const renderShelfSwitcherContents = () => (
     <>
       {/* Layer 1: Monuments (Family Shelf switcher) */}
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between px-1">
-          <span className="font-body text-[13px] font-semibold text-[#5A5247]">
+          <span className="font-body text-[0.8125rem] font-semibold text-[#5A5247]">
             Monuments
           </span>
-          <span className="font-body text-[13px] text-[#5A5247] tabular-nums">
+          <span className="font-body text-[0.8125rem] text-[#5A5247] tabular-nums">
             {totalMonumentsCount}
           </span>
         </div>
@@ -1371,20 +1665,20 @@ export function KeeperWorkspace() {
                 <button
                   type="button"
                   onClick={() => void handleSelectShelfItem(item.id)}
-                  className={`w-full text-left rounded-lg px-3.5 py-2.5 pr-9 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] ${
+                  className={`w-full text-left rounded-[14px] px-3.5 py-2.5 pr-10 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] ${
                     isSelected
                       ? 'bg-[#FBF9F4] border-[#8C8272] shadow-[0_1px_3px_rgba(28,26,23,0.06)]'
                       : 'bg-transparent border-transparent hover:bg-[#E5DEC9]/55'
                   }`}
                 >
-                  <span className="block font-body text-[15px] font-medium text-[#1C1A17] leading-snug line-clamp-2 break-words">
+                  <span className="block font-body text-[0.9375rem] font-medium text-[#1C1A17] leading-snug line-clamp-2 break-words">
                     {displayName}
                   </span>
-                  <span className="block font-body text-[13px] text-[#5A5247] mt-0.5 truncate">
+                  <span className="block font-body text-[0.8125rem] text-[#5A5247] mt-0.5 truncate">
                     {subtitle}
                   </span>
                   {hasActiveClaim && (
-                    <span className="inline-block mt-1.5 text-[12px] font-medium px-2 py-0.5 rounded-full bg-[#FFF1C2] text-[#5C4400] border border-[#D4B45A]">
+                    <span className="inline-block mt-1.5 text-[0.75rem] font-medium px-2 py-0.5 rounded-full bg-[#FFF1C2] text-[#5C4400] border border-[#D4B45A]">
                       Claim active
                     </span>
                   )}
@@ -1394,7 +1688,7 @@ export function KeeperWorkspace() {
                     type="button"
                     aria-label={`Delete draft ${displayName}`}
                     onClick={() => void handleDeleteDraft(item.id)}
-                    className="absolute top-2 right-2 w-7 h-7 flex items-center justify-center rounded-md text-[#5A5247] hover:text-[#8A2C17] hover:bg-[#FDF2EE] opacity-100 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
+                    className="absolute top-2 right-2 w-8 h-8 flex items-center justify-center rounded-[10px] text-[#5A5247] hover:text-[#8A2C17] hover:bg-[#FDF2EE] opacity-100 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
                   >
                     <span aria-hidden="true" className="text-lg leading-none">
                       ×
@@ -1422,16 +1716,16 @@ export function KeeperWorkspace() {
                     setSelectedGuardianRelic(null);
                     setSelectedRemoteRelic(remote);
                   }}
-                  className={`w-full text-left rounded-lg px-3.5 py-2.5 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] ${
+                  className={`w-full text-left rounded-[14px] px-3.5 py-2.5 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] ${
                     isSelected
                       ? 'bg-[#FBF9F4] border-[#8C8272] shadow-[0_1px_3px_rgba(28,26,23,0.06)]'
                       : 'bg-transparent border-transparent hover:bg-[#E5DEC9]/55'
                   }`}
                 >
-                  <span className="block font-body text-[15px] font-medium text-[#1C1A17] leading-snug">
+                  <span className="block font-body text-[0.9375rem] font-medium text-[#1C1A17] leading-snug">
                     Archive #{padded}
                   </span>
-                  <span className="block font-body text-[13px] text-[#5A5247] mt-0.5">
+                  <span className="block font-body text-[0.8125rem] text-[#5A5247] mt-0.5">
                     On-chain record · Edition {remote.edition} ·{' '}
                     {(
                       networkConfig.zeroGMode === 'sandbox'
@@ -1442,7 +1736,7 @@ export function KeeperWorkspace() {
                       : 'Primary only'}
                   </span>
                   {hasActiveClaim && (
-                    <span className="inline-block mt-1.5 text-[12px] font-medium px-2 py-0.5 rounded-full bg-[#FFF1C2] text-[#5C4400] border border-[#D4B45A]">
+                    <span className="inline-block mt-1.5 text-[0.75rem] font-medium px-2 py-0.5 rounded-full bg-[#FFF1C2] text-[#5C4400] border border-[#D4B45A]">
                       Claim active
                     </span>
                   )}
@@ -1455,22 +1749,24 @@ export function KeeperWorkspace() {
         {onChainError !== null && (
           <div
             role="alert"
-            className="rounded-lg bg-[#FDF2EE] border border-[#C97A63] p-3 flex flex-col gap-2"
+            className="rounded-[14px] bg-[#FDF2EE] border border-[#C97A63] p-3 flex flex-col gap-2"
           >
-            <p className="font-body text-[13px] text-[#8A2C17] leading-snug">{onChainError}</p>
+            <p className="font-body text-[0.8125rem] text-[#8A2C17] leading-snug">{onChainError}</p>
             <button
               type="button"
               onClick={() => void reloadOnChainShelf()}
-              className="self-start min-h-[36px] font-body text-[13px] font-medium text-[#8A2C17] underline underline-offset-4 cursor-pointer"
+              className="self-start min-h-[36px] font-body text-[0.8125rem] font-medium text-[#8A2C17] underline underline-offset-4 cursor-pointer"
             >
               Retry
             </button>
             {onChainTechnicalDetail !== null && (
               <details className="text-[#5A5247]">
-                <summary className="cursor-pointer font-body text-[12px] text-[#8A2C17] hover:underline">
+                <summary className="cursor-pointer font-body text-[0.75rem] text-[#8A2C17] hover:underline">
                   Technical details
                 </summary>
-                <p className="mt-1 font-label text-[11px] break-all">{onChainTechnicalDetail}</p>
+                <p className="mt-1 font-label text-[0.6875rem] break-all">
+                  {onChainTechnicalDetail}
+                </p>
               </details>
             )}
           </div>
@@ -1479,7 +1775,7 @@ export function KeeperWorkspace() {
         <button
           type="button"
           onClick={() => void handleNewMonument()}
-          className="qm-btn-secondary w-full rounded-lg px-3.5 mt-1 cursor-pointer"
+          className="qm-btn-secondary w-full rounded-[10px] px-3.5 mt-1 cursor-pointer"
         >
           + New Monument
         </button>
@@ -1493,7 +1789,7 @@ export function KeeperWorkspace() {
               setSelectedGuardianRelic(null);
               setAcceptOfferOpen((v) => !v);
             }}
-            className="w-full min-h-[44px] text-left px-2 py-2 font-body text-[14px] font-medium text-[#7A4E2D] hover:underline underline-offset-4 cursor-pointer"
+            className="w-full min-h-[44px] text-left px-2 py-2 font-body text-[0.875rem] font-medium text-[#7A4E2D] hover:underline underline-offset-4 cursor-pointer"
           >
             {acceptOfferOpen ? 'Close keepership offer lookup' : 'Accept keepership offer...'}
           </button>
@@ -1505,10 +1801,10 @@ export function KeeperWorkspace() {
           <div className="border-t border-[#D9D0BE] my-5" aria-hidden="true" />
           <div className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between px-1">
-              <span className="font-body text-[13px] font-semibold text-[#5A5247]">
+              <span className="font-body text-[0.8125rem] font-semibold text-[#5A5247]">
                 Entrusted as Successor
               </span>
-              <span className="font-body text-[13px] text-[#5A5247] tabular-nums">
+              <span className="font-body text-[0.8125rem] text-[#5A5247] tabular-nums">
                 {guardianRelics.length}
               </span>
             </div>
@@ -1528,20 +1824,20 @@ export function KeeperWorkspace() {
                         setSelectedRemoteRelic(null);
                         setSelectedGuardianRelic(entrusted);
                       }}
-                      className={`w-full text-left rounded-lg px-3.5 py-2.5 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] ${
+                      className={`w-full text-left rounded-[14px] px-3.5 py-2.5 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] ${
                         isSelected
                           ? 'bg-[#FBF9F4] border-[#8C8272] shadow-[0_1px_3px_rgba(28,26,23,0.06)]'
                           : 'bg-transparent border-transparent hover:bg-[#E5DEC9]/55'
                       }`}
                     >
-                      <span className="block font-body text-[14px] font-medium text-[#1C1A17] leading-snug">
+                      <span className="block font-body text-[0.875rem] font-medium text-[#1C1A17] leading-snug">
                         Archive #{padded}
                       </span>
-                      <span className="block font-body text-[12px] text-[#5A5247] mt-0.5">
+                      <span className="block font-body text-[0.75rem] text-[#5A5247] mt-0.5">
                         Edition {entrusted.edition} · Successor role
                       </span>
                       {hasActiveClaim && (
-                        <span className="inline-block mt-1 text-[12px] font-medium px-2 py-0.5 rounded-full bg-[#FFF1C2] text-[#5C4400] border border-[#D4B45A]">
+                        <span className="inline-block mt-1 text-[0.75rem] font-medium px-2 py-0.5 rounded-full bg-[#FFF1C2] text-[#5C4400] border border-[#D4B45A]">
                           Claim active
                         </span>
                       )}
@@ -1553,12 +1849,18 @@ export function KeeperWorkspace() {
           </div>
         </>
       )}
+    </>
+  );
+
+  const renderSidebarContents = () => (
+    <>
+      {renderShelfSwitcherContents()}
 
       <div className="border-t border-[#D9D0BE] my-5" aria-hidden="true" />
 
-      {/* Layer 2: Sections Navigation */}
+      {/* Layer 2: Sections Navigation (desktop sidebar) */}
       <nav aria-label="Monument sections" className="flex flex-col gap-1.5">
-        <span className="font-body text-[13px] font-semibold text-[#5A5247] px-1 mb-1">
+        <span className="font-body text-[0.8125rem] font-semibold text-[#5A5247] px-1 mb-1">
           Sections
         </span>
 
@@ -1580,7 +1882,7 @@ export function KeeperWorkspace() {
                 setSelectedRemoteRelic(null);
                 setActiveSection(item.id);
               }}
-              className={`w-full min-h-[44px] rounded-lg px-3 flex items-center justify-between gap-2 text-[15px] border-l-[3px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] ${
+              className={`w-full min-h-[44px] rounded-[10px] px-3 flex items-center justify-between gap-2 text-[0.9375rem] border-l-[3px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] ${
                 isActive
                   ? 'border-[#7A4E2D] bg-[#FBF9F4] font-semibold text-[#1C1A17] shadow-[0_1px_2px_rgba(28,26,23,0.05)]'
                   : 'border-transparent text-[#1C1A17] font-normal hover:bg-[#E5DEC9]/60'
@@ -1589,21 +1891,21 @@ export function KeeperWorkspace() {
               <span>{item.label}</span>
               {item.isCover ? (
                 coverReady ? (
-                  <span className="inline-flex items-center gap-1 text-[13px] font-medium text-[#4F5B42]">
+                  <span className="inline-flex items-center gap-1 text-[0.8125rem] font-medium text-[#4F5B42]">
                     <CheckIcon />
                     Ready
                   </span>
                 ) : (
-                  <span className="text-[12px] font-medium px-2 py-0.5 rounded-full bg-[#EFEAE0] text-[#5A5247] border border-[#D9D0BE]">
+                  <span className="text-[0.75rem] font-medium px-2 py-0.5 rounded-full bg-[#EFEAE0] text-[#5A5247] border border-[#D9D0BE]">
                     Required
                   </span>
                 )
               ) : item.count > 0 ? (
-                <span className="text-[13px] font-medium px-2 py-0.5 rounded-full bg-[#EFEAE0] text-[#1C1A17] tabular-nums">
+                <span className="text-[0.8125rem] font-medium px-2 py-0.5 rounded-full bg-[#EFEAE0] text-[#1C1A17] tabular-nums">
                   {item.count}
                 </span>
               ) : (
-                <span className="text-[12px] font-medium px-2 py-0.5 rounded-full border border-[#8C8272]/60 text-[#5A5247]">
+                <span className="text-[0.75rem] font-medium px-2 py-0.5 rounded-full border border-[#8C8272]/60 text-[#5A5247]">
                   + Add
                 </span>
               )}
@@ -1614,9 +1916,141 @@ export function KeeperWorkspace() {
     </>
   );
 
+  const renderKeeperAccountDetails = (closeMenu: () => void) => {
+    if (registry.isSandbox) {
+      return (
+        <div className="flex flex-col gap-1">
+          <span className="font-body text-[0.875rem] font-semibold text-[#1C1A17]">
+            Local Sandbox Account
+          </span>
+          <p className="font-body text-[0.8125rem] text-[#5A5247] leading-relaxed">
+            Drafts and test deeds are stored locally in this browser.
+          </p>
+        </div>
+      );
+    }
+    if (session.authProvider === 'missing-config') {
+      return (
+        <div className="flex flex-col gap-1">
+          <span className="font-body text-[0.875rem] font-semibold text-[#1C1A17]">
+            Sign-in not configured
+          </span>
+          <p className="font-body text-[0.8125rem] text-[#5A5247] leading-relaxed">
+            Set <code className="font-label">VITE_PRIVY_APP_ID</code> in{' '}
+            <code className="font-label">apps/web/.env</code> to connect on Base Sepolia.
+          </p>
+        </div>
+      );
+    }
+    if (!session.ready) {
+      return <p className="font-body text-[0.875rem] text-[#5A5247]">Checking session...</p>;
+    }
+    if (!session.authenticated || session.activeAddress === null) {
+      return (
+        <div className="flex flex-col gap-3">
+          <p className="font-body text-[0.875rem] text-[#5A5247] leading-relaxed">
+            Sign in with email or a wallet to sync your sealed monuments on {networkConfig.chainName}.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              closeMenu();
+              session.signIn();
+            }}
+            className="qm-btn-primary w-full rounded-full px-4 cursor-pointer"
+          >
+            Sign in as Keeper
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <>
+        <div className="flex flex-col gap-1">
+          <span className="font-body text-[0.8125rem] font-medium text-[#5A5247]">
+            {session.activeWalletType === 'embedded' ? 'Embedded Account' : 'External Account'}
+          </span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-label text-[0.8125rem] text-[#1C1A17] tabular-nums">
+              {formatShortAddress(session.activeAddress)}
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleCopyKeeperAddress()}
+              className="min-h-[36px] px-1 font-body text-[0.8125rem] font-medium text-[#7A4E2D] hover:underline underline-offset-4 cursor-pointer"
+            >
+              {copiedAddress ? 'Copied' : 'Copy address'}
+            </button>
+          </div>
+        </div>
+
+        {session.wallets.length > 1 && (
+          <label className="flex flex-col gap-1 pt-2 border-t border-[#D9D0BE]">
+            <span className="font-body text-[0.8125rem] font-medium text-[#5A5247]">
+              Active signing account
+            </span>
+            <select
+              value={session.activeAddress}
+              onChange={(e) => session.selectWallet(e.target.value as `0x${string}`)}
+              className="qm-select font-label text-[1rem] sm:text-[0.8125rem] py-2 min-h-[44px]"
+            >
+              {session.wallets.map((w) => (
+                <option key={w.address} value={w.address}>
+                  {formatShortAddress(w.address)} ·{' '}
+                  {w.walletType === 'embedded' ? 'Embedded' : 'External'}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        <div className="pt-2 border-t border-[#D9D0BE] flex flex-col gap-1.5">
+          {!session.isOnTargetChain && (
+            <button
+              type="button"
+              role="menuitem"
+              disabled={isSwitchingChain}
+              onClick={() => {
+                closeMenu();
+                void handleSwitchToBaseSepolia();
+              }}
+              className="w-full text-left px-3 py-2 min-h-[44px] rounded-[10px] font-body text-[0.875rem] font-medium text-[#5C4400] bg-[#FFF1C2] hover:bg-[#F7E5A8] transition-colors cursor-pointer"
+            >
+              {isSwitchingChain ? 'Switching...' : `Switch to ${networkConfig.chainName}`}
+            </button>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              closeMenu();
+              session.connectExternalWallet();
+            }}
+            className="w-full text-left px-3 py-2 min-h-[44px] rounded-[10px] font-body text-[0.875rem] text-[#1C1A17] hover:bg-[#EFEAE0] transition-colors cursor-pointer"
+          >
+            Connect External Account
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              closeMenu();
+              clearSessionFamilyPassKey();
+              void session.signOut();
+            }}
+            className="w-full text-left px-3 py-2 min-h-[44px] rounded-[10px] font-body text-[0.875rem] text-[#5A5247] hover:text-[#1C1A17] hover:bg-[#EFEAE0] transition-colors cursor-pointer"
+          >
+            Sign Out
+          </button>
+        </div>
+      </>
+    );
+  };
+
   return (
     <SunlitCanvas className="!justify-start !items-stretch bg-[#F5F0E6] text-[#1C1A17]">
-      {/* Hidden file input used by Draft dropdown menu */}
+      {/* Hidden file input used by Draft dropdown menu and mobile Draft & Account sheet */}
       <input
         ref={importInputRef}
         type="file"
@@ -1625,11 +2059,65 @@ export function KeeperWorkspace() {
         onChange={(e) => void handleImportDraftFile(e)}
       />
 
-      {/* Slim high-contrast environment strip */}
+      {/* Slim high-contrast environment strip (1 compact collapsible line on mobile) */}
       <TestnetBanner isSandbox={registry.isSandbox} arweaveMode={networkConfig.arweaveMode} />
 
-      {/* 1. CLEAN SINGLE-ROW TOP BAR (wraps cleanly into two compact rows on 360px) */}
-      <header className="relative z-20 w-full min-h-[64px] bg-[#FBF9F4] border-b border-[#D9D0BE] px-4 sm:px-6 py-2.5 sm:py-0 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      {/* 1A. COMPACT 1-ROW MOBILE HEADER (< 768px) */}
+      <header className="md:hidden relative z-20 w-full min-h-[52px] bg-[#FBF9F4] border-b border-[#D9D0BE] px-3 py-1.5 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          aria-expanded={mobileShelfOpen}
+          aria-label={`Switch monument, ${mobileActiveTitle}, ${totalMonumentsCount} on shelf`}
+          onClick={() => setMobileShelfOpen(true)}
+          className="min-h-[44px] flex-1 min-w-0 rounded-[10px] px-2.5 py-1.5 flex items-center gap-2 text-left hover:bg-[#EFEAE0]/70 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D]"
+        >
+          <span className="font-body text-[0.9375rem] font-semibold text-[#1C1A17] truncate">
+            {mobileActiveTitle}
+          </span>
+          <span className="inline-flex items-center justify-center rounded-full bg-[#EFEAE0] border border-[#D9D0BE] px-2 py-0.5 font-body text-[0.75rem] font-medium text-[#5A5247] tabular-nums shrink-0">
+            {totalMonumentsCount}
+          </span>
+          {anyActiveClaim && (
+            <span
+              className="w-2 h-2 rounded-full bg-[#C47A3B] shrink-0"
+              aria-label="Active handover claim"
+            />
+          )}
+          <span className="text-[#5A5247] shrink-0">
+            <ChevronDownIcon open={mobileShelfOpen} />
+          </span>
+        </button>
+
+        <button
+          type="button"
+          aria-expanded={mobileAccountOpen}
+          aria-label="Draft and account"
+          onClick={() => setMobileAccountOpen(true)}
+          className="min-h-[44px] min-w-[44px] rounded-[10px] px-2.5 border border-[#D9D0BE] bg-[#F5F0E6]/75 hover:bg-[#EFEAE0] flex items-center gap-2 shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D]"
+        >
+          <span
+            aria-label={mobileNeedsAttention ? 'Saving or attention needed' : 'Saved on this device'}
+            className={`w-2 h-2 rounded-full shrink-0 ${
+              mobileNeedsAttention ? 'bg-[#C47A3B]' : 'bg-[#5B704E]'
+            }`}
+          />
+          <span className="font-body text-[0.875rem] font-medium text-[#1C1A17]">
+            Account
+          </span>
+        </button>
+      </header>
+
+      {/* 1B. UNDERLINED MOBILE SECTION TABS (< 768px) */}
+      {isEditingLocalDraft && (
+        <MobileSectionTabs
+          tabs={mobileSectionTabs}
+          activeSection={activeSection}
+          onSelectSection={setActiveSection}
+        />
+      )}
+
+      {/* 1C. DESKTOP SINGLE-ROW TOP BAR (>= 768px, unchanged desktop layout) */}
+      <header className="hidden md:flex relative z-20 w-full min-h-[64px] bg-[#FBF9F4] border-b border-[#D9D0BE] px-6 items-center justify-between gap-x-3 gap-y-2">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 min-w-0">
           <AppLink
             to="/"
@@ -1639,14 +2127,14 @@ export function KeeperWorkspace() {
           </AppLink>
           <span
             aria-live="polite"
-            className="font-body text-[13px] sm:text-[14px] text-[#5A5247] tabular-nums truncate max-w-full"
+            className="font-body text-[0.875rem] text-[#5A5247] tabular-nums truncate max-w-full"
           >
             {autosaveLabel}
           </span>
         </div>
 
         {/* Right: ONLY 4 clear controls */}
-        <div className="w-full sm:w-auto flex flex-wrap items-center justify-between sm:justify-end gap-1.5 sm:gap-2.5">
+        <div className="flex items-center justify-end gap-2.5">
           {/* 1. Draft ▾ dropdown */}
           <div ref={draftMenuRef} className="relative">
             <button
@@ -1657,7 +2145,7 @@ export function KeeperWorkspace() {
                 setKeeperMenuOpen(false);
                 setDraftMenuOpen((open) => !open);
               }}
-              className="qm-btn-ghost rounded-lg px-2.5 sm:px-3 text-[14px] sm:text-[15px] cursor-pointer"
+              className="qm-btn-ghost rounded-[10px] px-3 cursor-pointer"
             >
               <span>Draft</span>
               <ChevronDownIcon open={draftMenuOpen} />
@@ -1667,13 +2155,13 @@ export function KeeperWorkspace() {
               <div
                 role="menu"
                 aria-label="Draft actions"
-                className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] bg-[#FBF9F4] border border-[#8C8272] rounded-xl shadow-[0_14px_34px_rgba(28,26,23,0.12)] p-1.5 z-40"
+                className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] bg-[#FBF9F4] border border-[#8C8272] rounded-[14px] shadow-[0_14px_34px_rgba(28,26,23,0.12)] p-1.5 z-40"
               >
                 <button
                   type="button"
                   role="menuitem"
                   onClick={() => void handleSaveDraftLocally()}
-                  className="w-full text-left px-3 py-2.5 min-h-[44px] rounded-lg font-body text-[14px] text-[#1C1A17] hover:bg-[#EFEAE0] transition-colors cursor-pointer"
+                  className="w-full text-left px-3 py-2.5 min-h-[44px] rounded-[10px] font-body text-[0.875rem] text-[#1C1A17] hover:bg-[#EFEAE0] transition-colors cursor-pointer"
                 >
                   Export Backup (.relic-draft.zip)
                 </button>
@@ -1684,7 +2172,7 @@ export function KeeperWorkspace() {
                     setDraftMenuOpen(false);
                     importInputRef.current?.click();
                   }}
-                  className="w-full text-left px-3 py-2.5 min-h-[44px] rounded-lg font-body text-[14px] text-[#1C1A17] hover:bg-[#EFEAE0] transition-colors cursor-pointer"
+                  className="w-full text-left px-3 py-2.5 min-h-[44px] rounded-[10px] font-body text-[0.875rem] text-[#1C1A17] hover:bg-[#EFEAE0] transition-colors cursor-pointer"
                 >
                   Import Backup (.relic-draft.zip)
                 </button>
@@ -1693,7 +2181,7 @@ export function KeeperWorkspace() {
                   type="button"
                   role="menuitem"
                   onClick={() => void handleNewMonument()}
-                  className="w-full text-left px-3 py-2.5 min-h-[44px] rounded-lg font-body text-[14px] font-medium text-[#1C1A17] hover:bg-[#EFEAE0] transition-colors cursor-pointer"
+                  className="w-full text-left px-3 py-2.5 min-h-[44px] rounded-[10px] font-body text-[0.875rem] font-medium text-[#1C1A17] hover:bg-[#EFEAE0] transition-colors cursor-pointer"
                 >
                   New Monument
                 </button>
@@ -1709,7 +2197,7 @@ export function KeeperWorkspace() {
             <button
               type="button"
               onClick={() => session.signIn()}
-              className="qm-btn-ghost rounded-lg px-3 cursor-pointer"
+              className="qm-btn-ghost rounded-[10px] px-3 cursor-pointer"
             >
               Sign in
             </button>
@@ -1723,7 +2211,7 @@ export function KeeperWorkspace() {
                   setDraftMenuOpen(false);
                   setKeeperMenuOpen((open) => !open);
                 }}
-                className="qm-btn-ghost rounded-lg px-2.5 sm:px-3 text-[14px] sm:text-[15px] cursor-pointer"
+                className="qm-btn-ghost rounded-[10px] px-3 cursor-pointer"
               >
                 <span>Keeper</span>
                 {!registry.isSandbox && session.authenticated && !session.isOnTargetChain && (
@@ -1739,115 +2227,9 @@ export function KeeperWorkspace() {
                 <div
                   role="menu"
                   aria-label="Keeper account menu"
-                  className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] bg-[#FBF9F4] border border-[#8C8272] rounded-xl shadow-[0_14px_34px_rgba(28,26,23,0.12)] p-3 z-40 flex flex-col gap-3"
+                  className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] bg-[#FBF9F4] border border-[#8C8272] rounded-[14px] shadow-[0_14px_34px_rgba(28,26,23,0.12)] p-3 z-40 flex flex-col gap-3"
                 >
-                  {registry.isSandbox ? (
-                    <div className="flex flex-col gap-1">
-                      <span className="font-body text-[14px] font-semibold text-[#1C1A17]">
-                        Local Sandbox Account
-                      </span>
-                      <p className="font-body text-[13px] text-[#5A5247] leading-relaxed">
-                        Drafts and test deeds are stored locally in this browser.
-                      </p>
-                    </div>
-                  ) : session.authProvider === 'missing-config' ? (
-                    <div className="flex flex-col gap-1">
-                      <span className="font-body text-[14px] font-semibold text-[#1C1A17]">
-                        Sign-in not configured
-                      </span>
-                      <p className="font-body text-[13px] text-[#5A5247] leading-relaxed">
-                        Set <code className="font-label">VITE_PRIVY_APP_ID</code> in{' '}
-                        <code className="font-label">apps/web/.env</code> to connect on Base
-                        Sepolia.
-                      </p>
-                    </div>
-                  ) : !session.ready ? (
-                    <p className="font-body text-[14px] text-[#5A5247]">Checking session...</p>
-                  ) : session.activeAddress !== null ? (
-                    <>
-                      <div className="flex flex-col gap-1">
-                        <span className="font-body text-[13px] font-medium text-[#5A5247]">
-                          {session.activeWalletType === 'embedded'
-                            ? 'Embedded Account'
-                            : 'External Account'}
-                        </span>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-label text-[13px] text-[#1C1A17] tabular-nums">
-                            {formatShortAddress(session.activeAddress)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => void handleCopyKeeperAddress()}
-                            className="font-body text-[13px] font-medium text-[#7A4E2D] hover:underline underline-offset-4 cursor-pointer"
-                          >
-                            {copiedAddress ? 'Copied' : 'Copy address'}
-                          </button>
-                        </div>
-                      </div>
-
-                      {session.wallets.length > 1 && (
-                        <label className="flex flex-col gap-1 pt-2 border-t border-[#D9D0BE]">
-                          <span className="font-body text-[13px] font-medium text-[#5A5247]">
-                            Active signing account
-                          </span>
-                          <select
-                            value={session.activeAddress}
-                            onChange={(e) =>
-                              session.selectWallet(e.target.value as `0x${string}`)
-                            }
-                            className="qm-select font-label text-base sm:text-[13px] py-2 min-h-[44px]"
-                          >
-                            {session.wallets.map((w) => (
-                              <option key={w.address} value={w.address}>
-                                {formatShortAddress(w.address)} ·{' '}
-                                {w.walletType === 'embedded' ? 'Embedded' : 'External'}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      )}
-
-                      <div className="pt-2 border-t border-[#D9D0BE] flex flex-col gap-1">
-                        {!session.isOnTargetChain && (
-                          <button
-                            type="button"
-                            role="menuitem"
-                            disabled={isSwitchingChain}
-                            onClick={() => {
-                              setKeeperMenuOpen(false);
-                              void handleSwitchToBaseSepolia();
-                            }}
-                            className="w-full text-left px-2.5 py-2 min-h-[40px] rounded-lg font-body text-[14px] font-medium text-[#5C4400] bg-[#FFF1C2] hover:bg-[#F7E5A8] transition-colors cursor-pointer"
-                          >
-                            {isSwitchingChain ? 'Switching...' : `Switch to ${networkConfig.chainName}`}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setKeeperMenuOpen(false);
-                            session.connectExternalWallet();
-                          }}
-                          className="w-full text-left px-2.5 py-2 min-h-[40px] rounded-lg font-body text-[14px] text-[#1C1A17] hover:bg-[#EFEAE0] transition-colors cursor-pointer"
-                        >
-                          Connect External Account
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setKeeperMenuOpen(false);
-                            clearSessionFamilyPassKey();
-                            void session.signOut();
-                          }}
-                          className="w-full text-left px-2.5 py-2 min-h-[40px] rounded-lg font-body text-[14px] text-[#5A5247] hover:text-[#1C1A17] hover:bg-[#EFEAE0] transition-colors cursor-pointer"
-                        >
-                          Sign Out
-                        </button>
-                      </div>
-                    </>
-                  ) : null}
+                  {renderKeeperAccountDetails(() => setKeeperMenuOpen(false))}
                 </div>
               )}
             </div>
@@ -1857,7 +2239,7 @@ export function KeeperWorkspace() {
           <button
             type="button"
             onClick={() => void handlePreviewMonument()}
-            className="qm-btn-secondary rounded-full px-3.5 sm:px-4 text-[14px] sm:text-[15px] cursor-pointer"
+            className="qm-btn-secondary rounded-full px-4 cursor-pointer"
           >
             Preview
           </button>
@@ -1866,104 +2248,136 @@ export function KeeperWorkspace() {
           <button
             type="button"
             onClick={() => void handleProceedToSeal()}
-            className="qm-btn-primary rounded-full px-4 sm:px-5 text-[14px] sm:text-[15px] cursor-pointer"
+            className="qm-btn-primary rounded-full px-5 cursor-pointer"
           >
             Review &amp; Seal
           </button>
         </div>
       </header>
 
-      {/* MOBILE SHELF SWITCHER + SECTION BAR (< 768px) */}
-      <div className="md:hidden relative z-10 w-full bg-[#EFEAE0]/90 border-b border-[#D9D0BE] px-4 py-2.5 flex flex-col gap-2">
-        <button
-          type="button"
-          aria-expanded={mobileShelfOpen}
-          aria-controls="mobile-monuments-drawer"
-          onClick={() => setMobileShelfOpen(true)}
-          className="w-full min-h-[44px] rounded-lg bg-[#FBF9F4] border border-[#8C8272] px-3.5 py-2 flex items-center justify-between gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D]"
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="font-body text-[12px] font-semibold uppercase tracking-[0.04em] text-[#5A5247] shrink-0">
-              Shelf ({totalMonumentsCount})
-            </span>
-            <span aria-hidden="true" className="text-[#8C8272] shrink-0">
-              /
-            </span>
-            <span className="font-body text-[15px] font-medium text-[#1C1A17] truncate">
-              {mobileActiveTitle}
-            </span>
-            {anyActiveClaim && (
-              <span
-                className="w-2 h-2 rounded-full bg-[#C47A3B] shrink-0"
-                aria-label="Active claim notice"
-              />
-            )}
+      {/* MOBILE BOTTOM SHEET 1: FAMILY SHELF SWITCHER (< 768px) */}
+      <MobileBottomSheet
+        open={mobileShelfOpen}
+        onClose={() => setMobileShelfOpen(false)}
+        title="Family Shelf"
+        subtitle={`${totalMonumentsCount} ${totalMonumentsCount === 1 ? 'monument' : 'monuments'}`}
+        bodyClassName="px-4 py-4 bg-[#EFEAE0]/55"
+      >
+        <div className="flex flex-col">
+          {renderShelfSwitcherContents()}
+          <div className="border-t border-[#D9D0BE] mt-5 pt-4">
+            <AppLink
+              to="/"
+              className="inline-flex items-center min-h-[44px] px-2 font-body text-[0.875rem] text-[#5A5247] hover:text-[#1C1A17] transition-colors"
+            >
+              ← Return to Quiet Monument Cover
+            </AppLink>
           </div>
-          <span className="inline-flex items-center gap-1 font-body text-[13px] font-medium text-[#7A4E2D] shrink-0">
-            <span>Switch</span>
-            <ChevronDownIcon open={mobileShelfOpen} />
-          </span>
-        </button>
-
-        {!acceptOfferOpen && selectedGuardianRelic === null && selectedRemoteRelic === null && (
-          <nav
-            aria-label="Monument sections mobile"
-            className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
-          >
-            {sectionItems.map((item) => {
-              const isActive = activeSection === item.id;
-              return (
-                <button
-                  key={`mobile-sec-${item.id}`}
-                  type="button"
-                  aria-current={isActive ? 'page' : undefined}
-                  onClick={() => setActiveSection(item.id)}
-                  className={`shrink-0 min-h-[40px] rounded-full px-3.5 text-[13px] font-body border transition-colors cursor-pointer ${
-                    isActive
-                      ? 'bg-[#1C1A17] text-[#FBF9F4] border-[#1C1A17] font-medium'
-                      : 'bg-[#FBF9F4] text-[#1C1A17] border-[#D9D0BE]'
-                  }`}
-                >
-                  {item.label}
-                  {!item.isCover && item.count > 0 ? ` (${item.count})` : ''}
-                </button>
-              );
-            })}
-          </nav>
-        )}
-      </div>
-
-      {/* MOBILE SLIDE-OVER MONUMENTS DRAWER (< 768px) */}
-      {mobileShelfOpen && (
-        <div
-          id="mobile-monuments-drawer"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Monuments shelf"
-          className="fixed inset-0 z-50 flex md:hidden overflow-hidden"
-        >
-          <div
-            className="fixed inset-0 bg-[#F4F1E8]/75 backdrop-blur-[1.5px]"
-            onClick={() => setMobileShelfOpen(false)}
-            aria-hidden="true"
-          />
-          <aside className="relative z-10 w-[86vw] max-w-[320px] h-[100dvh] bg-[#EFEAE0] border-r border-[#D9D0BE] shadow-[16px_0_40px_rgba(28,26,23,0.12)] flex flex-col overflow-hidden">
-            <div className="shrink-0 flex items-center justify-between px-5 py-3.5 bg-[#FBF9F4] border-b border-[#D9D0BE]">
-              <span className="font-display text-[20px] text-[#1C1A17]">Family Shelf</span>
-              <button
-                type="button"
-                onClick={() => setMobileShelfOpen(false)}
-                className="inline-flex items-center min-h-[44px] px-2 font-body text-[14px] font-medium text-[#5A5247] hover:text-[#1C1A17] cursor-pointer"
-              >
-                Close ×
-              </button>
-            </div>
-            <div className="flex-1 min-h-0 overflow-y-auto p-5 flex flex-col">
-              {renderSidebarContents()}
-            </div>
-          </aside>
         </div>
-      )}
+      </MobileBottomSheet>
+
+      {/* MOBILE BOTTOM SHEET 2: DRAFT & ACCOUNT (< 768px) */}
+      <MobileBottomSheet
+        open={mobileAccountOpen}
+        onClose={() => setMobileAccountOpen(false)}
+        title="Draft & Account"
+        subtitle={autosaveLabel}
+        bodyClassName="px-4 py-4"
+      >
+        <div className="flex flex-col gap-5">
+          {/* Save status card (progressive disclosure of exact timestamp) */}
+          <div className="rounded-[14px] bg-[#F5F0E6] border border-[#D9D0BE] px-4 py-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                aria-hidden="true"
+                className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                  mobileNeedsAttention ? 'bg-[#C47A3B]' : 'bg-[#5B704E]'
+                }`}
+              />
+              <span
+                aria-live="polite"
+                className="font-body text-[0.875rem] text-[#1C1A17] tabular-nums truncate"
+              >
+                {autosaveLabel}
+              </span>
+            </div>
+            <AppLink
+              to="/"
+              className="font-body text-[0.8125rem] font-medium text-[#7A4E2D] hover:underline shrink-0"
+            >
+              Home
+            </AppLink>
+          </div>
+
+          {/* Keeper Account */}
+          <div className="rounded-[14px] bg-[#FBF9F4] border border-[#D9D0BE] p-4 flex flex-col gap-3 shadow-[var(--shadow-card)]">
+            <span className="font-body text-[0.8125rem] font-semibold text-[#5A5247]">
+              Keeper Account
+            </span>
+            {renderKeeperAccountDetails(() => setMobileAccountOpen(false))}
+          </div>
+
+          {/* Draft Actions */}
+          <div className="rounded-[14px] bg-[#FBF9F4] border border-[#D9D0BE] p-4 flex flex-col gap-2.5 shadow-[var(--shadow-card)]">
+            <span className="font-body text-[0.8125rem] font-semibold text-[#5A5247]">
+              Draft Backup
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleSaveDraftLocally()}
+              className="qm-btn-secondary w-full rounded-[10px] px-4 justify-start cursor-pointer"
+            >
+              Export Backup (.relic-draft.zip)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileAccountOpen(false);
+                importInputRef.current?.click();
+              }}
+              className="qm-btn-secondary w-full rounded-[10px] px-4 justify-start cursor-pointer"
+            >
+              Import Backup (.relic-draft.zip)
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleNewMonument()}
+              className="qm-btn-ghost w-full rounded-[10px] px-4 justify-start text-[#7A4E2D] font-medium cursor-pointer"
+            >
+              + New Monument
+            </button>
+          </div>
+        </div>
+      </MobileBottomSheet>
+
+      {/* MOBILE BOTTOM SHEET 3: LIVE MONUMENT PREVIEW (< 768px) */}
+      <MobileBottomSheet
+        open={mobilePreviewOpen && liveMobilePreview !== null}
+        onClose={() => setMobilePreviewOpen(false)}
+        title="Live Monument Preview"
+        subtitle="Updates as you edit"
+        bodyClassName="px-3 py-3 bg-[#F4F1E8]"
+      >
+        {liveMobilePreview !== null && (
+          <div className="flex flex-col gap-3">
+            {!coverReady && (
+              <p className="px-3.5 py-2 rounded-[10px] bg-[#FBF9F4] border border-[#D9D0BE] font-body text-[0.8125rem] text-[#5A5247]">
+                Add a full name and main portrait before sealing — optional sections stay hidden
+                until filled.
+              </p>
+            )}
+            <div className="rounded-[14px] border border-[#D9D0BE] overflow-hidden shadow-[var(--shadow-card)]">
+              <MonumentView
+                embeddedInSheet
+                manifest={liveMobilePreview.manifest}
+                mediaUrls={liveMobilePreview.mediaUrls}
+                deed={liveMobilePreview.deed}
+                relicId={liveMobilePreview.relicId}
+              />
+            </div>
+          </div>
+        )}
+      </MobileBottomSheet>
 
       {/* 3-COLUMN ARCHITECTURAL WORKSPACE */}
       <div className="relative z-10 w-full flex-1 flex flex-col md:flex-row items-stretch">
@@ -1976,9 +2390,9 @@ export function KeeperWorkspace() {
         </aside>
 
         {/* MAIN EDITOR + STICKY LIVE PREVIEW */}
-        <div className="flex-1 min-w-0 px-4 sm:px-8 lg:px-10 py-6 sm:py-8 flex items-start justify-center gap-10">
-          {/* CENTER FORM COLUMN */}
-          <main className="w-full max-w-2xl flex-1 min-w-0 flex flex-col pb-16">
+        <div className="flex-1 min-w-0 px-4 sm:px-8 lg:px-10 py-5 sm:py-8 flex items-start justify-center gap-10">
+          {/* CENTER FORM COLUMN (clears sticky mobile bottom bar safely on < md) */}
+          <main className="w-full max-w-2xl flex-1 min-w-0 flex flex-col pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-16">
             {!registry.isSandbox && session.authProvider === 'missing-config' && (
               <div
                 role="status"
@@ -2032,7 +2446,7 @@ export function KeeperWorkspace() {
             ) : selectedRemoteRelic !== null ? (
               <section
                 aria-label="On-chain archive record"
-                className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-6 flex flex-col gap-5"
+                className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-[14px] shadow-[var(--shadow-card)] p-4 sm:p-6 flex flex-col gap-5"
               >
                 {claimsByRelicId[selectedRemoteRelic.relicId]?.active &&
                   session.activeAddress !== null && (
@@ -2052,7 +2466,7 @@ export function KeeperWorkspace() {
                   <span className="font-body text-[13px] font-semibold text-[#7A4E2D]">
                     On-chain registry record · {formatRelicStatusLabel(selectedRemoteRelic.status)}
                   </span>
-                  <h1 className="font-display text-[32px] leading-tight text-[#1C1A17]">
+                  <h1 className="font-display qm-heading-sub text-[#1C1A17]">
                     Archive #{String(selectedRemoteRelic.relicId).padStart(3, '0')} · Edition{' '}
                     {selectedRemoteRelic.edition}
                   </h1>
@@ -2164,7 +2578,7 @@ export function KeeperWorkspace() {
                               type="button"
                               disabled={isSyncingRemoteMirror}
                               onClick={() => void handleSyncRemoteZeroGMirror()}
-                              className="qm-btn-secondary w-full sm:w-auto shrink-0 inline-flex items-center gap-2 rounded-full px-5 disabled:opacity-70 cursor-pointer disabled:cursor-wait"
+                              className="qm-btn-secondary w-full sm:w-auto shrink-0 inline-flex items-center gap-2 rounded-[10px] px-4 disabled:opacity-70 cursor-pointer disabled:cursor-wait"
                             >
                               {isSyncingRemoteMirror && <MirrorSpinner />}
                               <span>{remoteMirrorButtonLabel}</span>
@@ -2286,7 +2700,7 @@ export function KeeperWorkspace() {
                           setRestoreError(null);
                           setRestorePanelOpen((open) => !open);
                         }}
-                        className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-full px-5 cursor-pointer"
+                        className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-[10px] px-4 cursor-pointer"
                       >
                         {restorePanelOpen ? 'Hide Restore' : 'Restore Draft to This Browser'}
                       </button>
@@ -2421,20 +2835,25 @@ export function KeeperWorkspace() {
                 {/* SECTION 1: COVER & VOICE */}
                 {activeSection === 'cover' && (
                   <div>
-                    <h1 className="font-display text-[36px] leading-[42px] tracking-[-0.015em] text-[#1C1A17] mb-2">
+                    <h1
+                      className={`font-display qm-heading-section text-[#1C1A17] ${
+                        shouldShowCoverIntro(activeDraft.fullName) ? 'mb-1.5' : 'mb-5 sm:mb-6'
+                      }`}
+                    >
                       Monument Cover
                     </h1>
-                    <p className="font-body text-[15px] leading-relaxed text-[#5A5247] text-pretty mb-8">
-                      This is the single calm screen visitors see. Fill in at your own pace — any
-                      language is supported for your entries, and empty optional fields stay hidden.
-                    </p>
+                    {shouldShowCoverIntro(activeDraft.fullName) && (
+                      <p className="font-body text-[0.9375rem] leading-relaxed text-[#5A5247] text-pretty mb-6 sm:mb-7">
+                        One calm screen for visitors — empty optional fields stay hidden.
+                      </p>
+                    )}
 
-                    <form className="flex flex-col gap-6" onSubmit={(e) => e.preventDefault()}>
+                    <form className="flex flex-col gap-5 sm:gap-6" onSubmit={(e) => e.preventDefault()}>
                       {/* Full Name */}
                       <div className="flex flex-col gap-1.5">
                         <label
                           htmlFor="field-fullname"
-                          className="font-body text-[14px] font-medium text-[#1C1A17]"
+                          className="font-body text-[0.875rem] font-medium text-[#1C1A17]"
                         >
                           Full name
                         </label>
@@ -2444,12 +2863,12 @@ export function KeeperWorkspace() {
                           value={activeDraft.fullName}
                           aria-invalid={fieldErrors.fullName !== undefined}
                           aria-describedby={fieldErrors.fullName ? 'error-fullname' : undefined}
-                          placeholder="e.g. Ivan Petrovich Sokolov or Иван Петрович Соколов"
+                          placeholder="Full name (any language)"
                           onChange={(e) => {
                             clearFieldError('fullName');
                             updateDraft((d) => ({ ...d, fullName: e.target.value }));
                           }}
-                          className="qm-input font-body text-base sm:text-[15px] text-[#1C1A17]"
+                          className="qm-input font-body text-[#1C1A17]"
                         />
                         <FieldError id="error-fullname" message={fieldErrors.fullName} />
                       </div>
@@ -2460,7 +2879,7 @@ export function KeeperWorkspace() {
                           <div className="flex flex-col gap-1.5">
                             <label
                               htmlFor="field-born"
-                              className="font-body text-[14px] font-medium text-[#1C1A17]"
+                              className="font-body text-[0.875rem] font-medium text-[#1C1A17]"
                             >
                               Born
                             </label>
@@ -2468,7 +2887,7 @@ export function KeeperWorkspace() {
                               id="field-born"
                               type="text"
                               value={activeDraft.birthDateDisplay}
-                              placeholder="1941 or May 14, 1941"
+                              placeholder="1936 or May 14, 1936"
                               onChange={(e) =>
                                 updateDraft((d) => ({ ...d, birthDateDisplay: e.target.value }))
                               }
@@ -2479,7 +2898,7 @@ export function KeeperWorkspace() {
                           <div className="flex flex-col gap-1.5">
                             <label
                               htmlFor="field-passed"
-                              className="font-body text-[14px] font-medium text-[#1C1A17]"
+                              className="font-body text-[0.875rem] font-medium text-[#1C1A17]"
                             >
                               Passed
                             </label>
@@ -2487,7 +2906,7 @@ export function KeeperWorkspace() {
                               id="field-passed"
                               type="text"
                               value={activeDraft.deathDateDisplay}
-                              placeholder="2018 or November 3, 2018"
+                              placeholder="2018 or Nov 3, 2018"
                               onChange={(e) =>
                                 updateDraft((d) => ({ ...d, deathDateDisplay: e.target.value }))
                               }
@@ -2508,66 +2927,158 @@ export function KeeperWorkspace() {
                             }
                             className="qm-checkbox"
                           />
-                          <span className="font-body text-[14px] text-[#1C1A17]">
+                          <span className="font-body text-[0.875rem] text-[#1C1A17]">
                             Add exact month &amp; day for calendar reminder (.ics)
                           </span>
                         </label>
 
-                        {activeDraft.enableCalendarReminder && (
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <div className="flex flex-col gap-1.5">
-                              <label
-                                htmlFor="field-birth-mmdd"
-                                className="font-body text-[14px] font-medium text-[#1C1A17]"
-                              >
-                                Birth month &amp; day (MM-DD)
-                              </label>
-                              <input
-                                id="field-birth-mmdd"
-                                type="text"
-                                inputMode="numeric"
-                                value={activeDraft.birthMmdd}
-                                aria-invalid={fieldErrors.birthMmdd !== undefined}
-                                aria-describedby={
-                                  fieldErrors.birthMmdd ? 'error-birth-mmdd' : undefined
-                                }
-                                placeholder="05-14"
-                                onChange={(e) => {
-                                  clearFieldError('birthMmdd');
-                                  updateDraft((d) => ({ ...d, birthMmdd: e.target.value }));
-                                }}
-                                className="qm-input font-body text-base sm:text-[15px] text-[#1C1A17] tabular-nums"
-                              />
-                              <FieldError id="error-birth-mmdd" message={fieldErrors.birthMmdd} />
-                            </div>
+                        {activeDraft.enableCalendarReminder && (() => {
+                          const birthParts = parseMmDdParts(activeDraft.birthMmdd);
+                          const deathParts = parseMmDdParts(activeDraft.deathMmdd);
+                          return (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-[14px] bg-[#FBF9F4] border border-[#D9D0BE] p-3.5 sm:p-4">
+                              <fieldset className="flex flex-col gap-1.5 min-w-0">
+                                <legend className="font-body text-[0.875rem] font-medium text-[#1C1A17] mb-1">
+                                  Birth reminder
+                                </legend>
+                                <div className="grid grid-cols-[1fr_5.25rem] gap-2">
+                                  <select
+                                    id="field-birth-month"
+                                    aria-label="Birth reminder month"
+                                    value={birthParts.month}
+                                    aria-invalid={fieldErrors.birthMmdd !== undefined}
+                                    onChange={(e) => {
+                                      clearFieldError('birthMmdd');
+                                      updateDraft((d) => ({
+                                        ...d,
+                                        birthMmdd: combineMmDdParts(
+                                          e.target.value,
+                                          birthParts.day,
+                                        ),
+                                      }));
+                                    }}
+                                    className="qm-select font-body"
+                                  >
+                                    <option value="">Month</option>
+                                    {CALENDAR_MONTH_OPTIONS.map((m) => (
+                                      <option key={m.value} value={m.value}>
+                                        {m.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <input
+                                    id="field-birth-mmdd"
+                                    type="text"
+                                    inputMode="numeric"
+                                    pattern="[0-9]*"
+                                    maxLength={2}
+                                    aria-label="Birth reminder day"
+                                    value={birthParts.day}
+                                    aria-invalid={fieldErrors.birthMmdd !== undefined}
+                                    aria-describedby={
+                                      fieldErrors.birthMmdd ? 'error-birth-mmdd' : undefined
+                                    }
+                                    placeholder="Day"
+                                    onChange={(e) => {
+                                      clearFieldError('birthMmdd');
+                                      updateDraft((d) => ({
+                                        ...d,
+                                        birthMmdd: combineMmDdParts(
+                                          birthParts.month,
+                                          e.target.value,
+                                        ),
+                                      }));
+                                    }}
+                                    onBlur={() => {
+                                      if (birthParts.month.length > 0 && birthParts.day.length === 1) {
+                                        updateDraft((d) => ({
+                                          ...d,
+                                          birthMmdd: combineMmDdParts(
+                                            birthParts.month,
+                                            birthParts.day,
+                                            true,
+                                          ),
+                                        }));
+                                      }
+                                    }}
+                                    className="qm-input font-body text-center tabular-nums"
+                                  />
+                                </div>
+                                <FieldError id="error-birth-mmdd" message={fieldErrors.birthMmdd} />
+                              </fieldset>
 
-                            <div className="flex flex-col gap-1.5">
-                              <label
-                                htmlFor="field-death-mmdd"
-                                className="font-body text-[14px] font-medium text-[#1C1A17]"
-                              >
-                                Passing month &amp; day (MM-DD)
-                              </label>
-                              <input
-                                id="field-death-mmdd"
-                                type="text"
-                                inputMode="numeric"
-                                value={activeDraft.deathMmdd}
-                                aria-invalid={fieldErrors.deathMmdd !== undefined}
-                                aria-describedby={
-                                  fieldErrors.deathMmdd ? 'error-death-mmdd' : undefined
-                                }
-                                placeholder="11-03"
-                                onChange={(e) => {
-                                  clearFieldError('deathMmdd');
-                                  updateDraft((d) => ({ ...d, deathMmdd: e.target.value }));
-                                }}
-                                className="qm-input font-body text-base sm:text-[15px] text-[#1C1A17] tabular-nums"
-                              />
-                              <FieldError id="error-death-mmdd" message={fieldErrors.deathMmdd} />
+                              <fieldset className="flex flex-col gap-1.5 min-w-0">
+                                <legend className="font-body text-[0.875rem] font-medium text-[#1C1A17] mb-1">
+                                  Passing reminder
+                                </legend>
+                                <div className="grid grid-cols-[1fr_5.25rem] gap-2">
+                                  <select
+                                    id="field-death-month"
+                                    aria-label="Passing reminder month"
+                                    value={deathParts.month}
+                                    aria-invalid={fieldErrors.deathMmdd !== undefined}
+                                    onChange={(e) => {
+                                      clearFieldError('deathMmdd');
+                                      updateDraft((d) => ({
+                                        ...d,
+                                        deathMmdd: combineMmDdParts(
+                                          e.target.value,
+                                          deathParts.day,
+                                        ),
+                                      }));
+                                    }}
+                                    className="qm-select font-body"
+                                  >
+                                    <option value="">Month</option>
+                                    {CALENDAR_MONTH_OPTIONS.map((m) => (
+                                      <option key={m.value} value={m.value}>
+                                        {m.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <input
+                                    id="field-death-mmdd"
+                                    type="text"
+                                    inputMode="numeric"
+                                    pattern="[0-9]*"
+                                    maxLength={2}
+                                    aria-label="Passing reminder day"
+                                    value={deathParts.day}
+                                    aria-invalid={fieldErrors.deathMmdd !== undefined}
+                                    aria-describedby={
+                                      fieldErrors.deathMmdd ? 'error-death-mmdd' : undefined
+                                    }
+                                    placeholder="Day"
+                                    onChange={(e) => {
+                                      clearFieldError('deathMmdd');
+                                      updateDraft((d) => ({
+                                        ...d,
+                                        deathMmdd: combineMmDdParts(
+                                          deathParts.month,
+                                          e.target.value,
+                                        ),
+                                      }));
+                                    }}
+                                    onBlur={() => {
+                                      if (deathParts.month.length > 0 && deathParts.day.length === 1) {
+                                        updateDraft((d) => ({
+                                          ...d,
+                                          deathMmdd: combineMmDdParts(
+                                            deathParts.month,
+                                            deathParts.day,
+                                            true,
+                                          ),
+                                        }));
+                                      }
+                                    }}
+                                    className="qm-input font-body text-center tabular-nums"
+                                  />
+                                </div>
+                                <FieldError id="error-death-mmdd" message={fieldErrors.deathMmdd} />
+                              </fieldset>
                             </div>
-                          </div>
-                        )}
+                          );
+                        })()}
                       </div>
 
                       {/* One-line Remembrance Note with quiet character counter */}
@@ -2575,13 +3086,13 @@ export function KeeperWorkspace() {
                         <div className="flex items-baseline justify-between gap-2">
                           <label
                             htmlFor="field-note"
-                            className="font-body text-[14px] font-medium text-[#1C1A17]"
+                            className="font-body text-[0.875rem] font-medium text-[#1C1A17]"
                           >
                             One-line remembrance note{' '}
                             <span className="font-normal text-[#5A5247]">(optional)</span>
                           </label>
                           <span
-                            className={`font-label text-[12px] tabular-nums ${
+                            className={`font-label text-[0.75rem] tabular-nums ${
                               activeDraft.note.length > NOTE_SOFT_LIMIT
                                 ? 'text-[#8A2C17]'
                                 : 'text-[#5A5247]'
@@ -2602,7 +3113,7 @@ export function KeeperWorkspace() {
 
                       {/* Main Portrait Dropzone */}
                       <div className="flex flex-col gap-2">
-                        <span className="font-body text-[14px] font-medium text-[#1C1A17]">
+                        <span className="font-body text-[0.875rem] font-medium text-[#1C1A17]">
                           Main portrait
                         </span>
                         <input
@@ -2627,7 +3138,7 @@ export function KeeperWorkspace() {
                             setPortraitDragOver(false);
                             void handlePortraitFile(e.dataTransfer.files?.[0]);
                           }}
-                          className={`bg-[#FBF9F4] border rounded-xl p-5 transition-colors ${
+                          className={`bg-[#FBF9F4] border rounded-[14px] p-4 sm:p-5 shadow-[var(--shadow-card)] transition-colors ${
                             fieldErrors.portrait !== undefined
                               ? 'border-[#C97A63] bg-[#FDF2EE]'
                               : portraitDragOver
@@ -2636,23 +3147,37 @@ export function KeeperWorkspace() {
                           }`}
                         >
                           {activeDraft.portrait !== null && portraitPreviewUrl !== null ? (
-                            <div className="flex flex-col sm:flex-row sm:items-center gap-5">
-                              <div className="w-[160px] h-[180px] p-2 bg-[#F5F0E6] border border-[#D9D0BE] rounded-lg shrink-0 shadow-[0_6px_18px_rgba(28,26,23,0.06)]">
+                            <div className="flex flex-row items-center gap-4 sm:gap-5">
+                              <div className="w-[72px] h-[88px] sm:w-[152px] sm:h-[176px] p-1 sm:p-2 bg-[#F5F0E6] border border-[#D9D0BE] rounded-[10px] shrink-0 shadow-[0_6px_18px_rgba(28,26,23,0.06)]">
                                 <img
                                   src={portraitPreviewUrl}
                                   alt="Uploaded portrait preview"
-                                  className="w-full h-full object-cover object-top rounded-[4px]"
+                                  className="w-full h-full object-cover object-top rounded-[6px]"
                                 />
                               </div>
-                              <div className="flex flex-col gap-3 min-w-0">
+                              <div className="flex-1 flex flex-col gap-2 sm:gap-3 min-w-0">
                                 <button
                                   type="button"
                                   onClick={() => portraitInputRef.current?.click()}
-                                  className="qm-btn-secondary self-start rounded-full px-5 cursor-pointer"
+                                  className="qm-btn-secondary self-start rounded-[10px] px-4 cursor-pointer"
                                 >
                                   Replace Photo
                                 </button>
-                                <p className="font-body text-[13px] text-[#5A5247] leading-relaxed break-words">
+                                {/* Mobile progressive disclosure for technical file details */}
+                                <details className="sm:hidden text-[#5A5247]">
+                                  <summary className="cursor-pointer font-body text-[0.8125rem] font-medium text-[#5A5247] hover:text-[#1C1A17] select-none py-1">
+                                    File details
+                                  </summary>
+                                  <p className="mt-1 font-body text-[0.8125rem] text-[#5A5247] leading-relaxed break-words">
+                                    Original file preserved without compression ·{' '}
+                                    {activeDraft.portrait.filename} ·{' '}
+                                    <span className="tabular-nums">
+                                      {formatByteSize(activeDraft.portrait.bytes.byteLength)}
+                                    </span>
+                                  </p>
+                                </details>
+                                {/* Desktop metadata inline */}
+                                <p className="hidden sm:block font-body text-[0.8125rem] text-[#5A5247] leading-relaxed break-words">
                                   Original file preserved without compression ·{' '}
                                   {activeDraft.portrait.filename} ·{' '}
                                   <span className="tabular-nums">
@@ -2662,19 +3187,19 @@ export function KeeperWorkspace() {
                               </div>
                             </div>
                           ) : (
-                            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 py-2">
+                            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3.5 py-1">
                               <div className="flex flex-col gap-1">
-                                <span className="font-body text-[15px] font-medium text-[#1C1A17]">
+                                <span className="font-body text-[0.9375rem] font-medium text-[#1C1A17]">
                                   Drop a portrait photograph here, or choose a file
                                 </span>
-                                <span className="font-body text-[13px] text-[#5A5247]">
+                                <span className="font-body text-[0.8125rem] text-[#5A5247]">
                                   Original file preserved without compression
                                 </span>
                               </div>
                               <button
                                 type="button"
                                 onClick={() => portraitInputRef.current?.click()}
-                                className="qm-btn-secondary rounded-full px-5 shrink-0 cursor-pointer"
+                                className="qm-btn-secondary rounded-[10px] px-4 shrink-0 cursor-pointer"
                               >
                                 Choose Photo
                               </button>
@@ -2686,7 +3211,7 @@ export function KeeperWorkspace() {
 
                       {/* Voice Note Dropzone */}
                       <div className="flex flex-col gap-2">
-                        <span className="font-body text-[14px] font-medium text-[#1C1A17]">
+                        <span className="font-body text-[0.875rem] font-medium text-[#1C1A17]">
                           Voice note{' '}
                           <span className="font-normal text-[#5A5247]">(optional, 15–90 sec)</span>
                         </span>
@@ -2712,19 +3237,19 @@ export function KeeperWorkspace() {
                             setVoiceDragOver(false);
                             void handleVoiceFile(e.dataTransfer.files?.[0]);
                           }}
-                          className={`bg-[#FBF9F4] border border-dashed rounded-xl p-5 flex flex-col gap-4 transition-colors ${
+                          className={`bg-[#FBF9F4] border border-dashed rounded-[14px] p-4 sm:p-5 flex flex-col gap-3.5 sm:gap-4 shadow-[var(--shadow-card)] transition-colors ${
                             voiceDragOver ? 'border-[#7A4E2D] border-2' : 'border-[#8C8272]'
                           }`}
                         >
                           {activeDraft.voice !== null && voicePreviewUrl !== null ? (
                             <>
-                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                 <div className="flex flex-col gap-0.5 min-w-0">
-                                  <span className="font-body text-[15px] font-medium text-[#1C1A17] truncate">
-                                    {activeDraft.voice.filename}
+                                  <span className="font-body text-[0.9375rem] font-medium text-[#1C1A17] truncate">
+                                    Voice recording · {formatDuration(activeDraft.voice.durationSec)}
                                   </span>
-                                  <span className="font-body text-[13px] text-[#5A5247] tabular-nums">
-                                    {formatDuration(activeDraft.voice.durationSec)} ·{' '}
+                                  <span className="hidden sm:inline font-body text-[0.8125rem] text-[#5A5247] tabular-nums truncate">
+                                    {activeDraft.voice.filename} ·{' '}
                                     {formatByteSize(activeDraft.voice.bytes.byteLength)} · Original
                                     audio preserved
                                   </span>
@@ -2733,7 +3258,7 @@ export function KeeperWorkspace() {
                                   <button
                                     type="button"
                                     onClick={() => voiceInputRef.current?.click()}
-                                    className="qm-btn-secondary rounded-full px-4 cursor-pointer"
+                                    className="qm-btn-secondary rounded-[10px] px-4 cursor-pointer"
                                   >
                                     Replace
                                   </button>
@@ -2742,7 +3267,7 @@ export function KeeperWorkspace() {
                                     onClick={() =>
                                       updateDraft((d) => ({ ...d, voice: null }), true)
                                     }
-                                    className="qm-btn-ghost rounded-full px-3 text-[#5A5247] hover:text-[#8A2C17] cursor-pointer"
+                                    className="qm-btn-ghost rounded-[10px] px-3 text-[#5A5247] hover:text-[#8A2C17] cursor-pointer"
                                   >
                                     Remove
                                   </button>
@@ -2754,10 +3279,22 @@ export function KeeperWorkspace() {
                                 src={voicePreviewUrl}
                                 className="w-full h-10"
                               />
+                              <details className="sm:hidden text-[#5A5247]">
+                                <summary className="cursor-pointer font-body text-[0.8125rem] font-medium text-[#5A5247] hover:text-[#1C1A17] select-none py-1">
+                                  Details
+                                </summary>
+                                <p className="mt-1 font-body text-[0.8125rem] text-[#5A5247] leading-relaxed break-words">
+                                  {activeDraft.voice.filename} ·{' '}
+                                  <span className="tabular-nums">
+                                    {formatByteSize(activeDraft.voice.bytes.byteLength)}
+                                  </span>{' '}
+                                  · Original audio preserved
+                                </p>
+                              </details>
                               <div className="flex flex-col gap-1.5">
                                 <label
                                   htmlFor="field-voice-transcript"
-                                  className="font-body text-[14px] font-medium text-[#1C1A17]"
+                                  className="font-body text-[0.875rem] font-medium text-[#1C1A17]"
                                 >
                                   Transcript{' '}
                                   <span className="font-normal text-[#5A5247]">(optional)</span>
@@ -2782,19 +3319,19 @@ export function KeeperWorkspace() {
                               </div>
                             </>
                           ) : (
-                            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3.5">
                               <div className="flex flex-col gap-1">
-                                <span className="font-body text-[15px] font-medium text-[#1C1A17]">
+                                <span className="font-body text-[0.9375rem] font-medium text-[#1C1A17]">
                                   Drop an audio clip here, or choose a file
                                 </span>
-                                <span className="font-body text-[13px] text-[#5A5247]">
+                                <span className="font-body text-[0.8125rem] text-[#5A5247]">
                                   Even a brief voice clip from an old video or message is priceless.
                                 </span>
                               </div>
                               <button
                                 type="button"
                                 onClick={() => voiceInputRef.current?.click()}
-                                className="qm-btn-secondary rounded-full px-5 shrink-0 cursor-pointer"
+                                className="qm-btn-secondary rounded-[10px] px-4 shrink-0 cursor-pointer"
                               >
                                 Select Audio
                               </button>
@@ -2803,6 +3340,16 @@ export function KeeperWorkspace() {
                         </div>
                       </div>
                     </form>
+
+                    <div className="mt-6 pt-4 border-t border-[#D9D0BE] flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setActiveSection('stories')}
+                        className="inline-flex items-center gap-1.5 min-h-[44px] px-2 font-body text-[0.9375rem] font-medium text-[#7A4E2D] hover:underline underline-offset-4 cursor-pointer"
+                      >
+                        Next: Stories →
+                      </button>
+                    </div>
                   </div>
                 )}
 
@@ -2811,10 +3358,10 @@ export function KeeperWorkspace() {
                   <div className="flex flex-col gap-6">
                     <div className="flex flex-wrap items-start justify-between gap-4">
                       <div>
-                        <h1 className="font-display text-[36px] leading-[42px] tracking-[-0.015em] text-[#1C1A17] mb-1.5">
+                        <h1 className="font-display qm-heading-section text-[#1C1A17] mb-1.5">
                           Stories
                         </h1>
-                        <p className="font-body text-[15px] text-[#5A5247]">
+                        <p className="font-body text-[0.9375rem] text-[#5A5247]">
                           Chapters kept quietly in the right-hand sheet. If empty, Stories stays
                           hidden.
                         </p>
@@ -2838,22 +3385,22 @@ export function KeeperWorkspace() {
                             true,
                           )
                         }
-                        className="qm-btn-secondary rounded-full px-5 cursor-pointer"
+                        className="qm-btn-secondary rounded-[10px] px-4 cursor-pointer"
                       >
                         + Add Story
                       </button>
                     </div>
 
                     {activeDraft.stories.length === 0 ? (
-                      <div className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-6 font-body text-[15px] text-[#5A5247]">
-                        No chapters added yet. Click &ldquo;+ Add Story&rdquo; to preserve a memory
+                      <div className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-[14px] shadow-[var(--shadow-card)] p-5 sm:p-6 font-body text-[0.9375rem] text-[#5A5247]">
+                        No chapters added yet. Tap &ldquo;+ Add Story&rdquo; to preserve a memory
                         or family anecdote.
                       </div>
                     ) : (
                       activeDraft.stories.map((story, idx) => (
                         <article
                           key={story.id}
-                          className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-6 flex flex-col gap-4"
+                          className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-[14px] shadow-[var(--shadow-card)] p-4 sm:p-6 flex flex-col gap-4"
                         >
                           <div className="flex items-center justify-between gap-4">
                             <span className="font-body text-[14px] font-semibold text-[#5A5247] tabular-nums">
@@ -2963,7 +3510,7 @@ export function KeeperWorkspace() {
                           </div>
 
                           <label className="flex flex-col gap-1.5">
-                            <span className="font-body text-[14px] font-medium text-[#1C1A17]">
+                            <span className="font-body text-[0.875rem] font-medium text-[#1C1A17]">
                               Story text
                             </span>
                             <textarea
@@ -2978,12 +3525,22 @@ export function KeeperWorkspace() {
                                   ),
                                 }))
                               }
-                              className="qm-textarea font-body text-base sm:text-[15px] text-[#1C1A17]"
+                              className="qm-textarea font-body text-[#1C1A17]"
                             />
                           </label>
                         </article>
                       ))
                     )}
+
+                    <div className="pt-4 border-t border-[#D9D0BE] flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setActiveSection('photos')}
+                        className="inline-flex items-center gap-1.5 min-h-[44px] px-2 font-body text-[0.9375rem] font-medium text-[#7A4E2D] hover:underline underline-offset-4 cursor-pointer"
+                      >
+                        Next: Photos →
+                      </button>
+                    </div>
                   </div>
                 )}
 
@@ -2992,10 +3549,10 @@ export function KeeperWorkspace() {
                   <div className="flex flex-col gap-6">
                     <div className="flex flex-wrap items-start justify-between gap-4">
                       <div>
-                        <h1 className="font-display text-[36px] leading-[42px] tracking-[-0.015em] text-[#1C1A17] mb-1.5">
+                        <h1 className="font-display qm-heading-section text-[#1C1A17] mb-1.5">
                           Photos
                         </h1>
-                        <p className="font-body text-[15px] text-[#5A5247]">
+                        <p className="font-body text-[0.9375rem] text-[#5A5247]">
                           Every photograph is preserved untouched in its original resolution without
                           re-compression.
                         </p>
@@ -3013,22 +3570,22 @@ export function KeeperWorkspace() {
                       <button
                         type="button"
                         onClick={() => photoAddInputRef.current?.click()}
-                        className="qm-btn-secondary rounded-full px-5 cursor-pointer"
+                        className="qm-btn-secondary rounded-[10px] px-4 cursor-pointer"
                       >
                         + Add Photograph
                       </button>
                     </div>
 
                     {activeDraft.photos.length === 0 ? (
-                      <div className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-6 font-body text-[15px] text-[#5A5247]">
-                        No photographs added yet. Click &ldquo;+ Add Photograph&rdquo; to attach
+                      <div className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-[14px] shadow-[var(--shadow-card)] p-5 sm:p-6 font-body text-[0.9375rem] text-[#5A5247]">
+                        No photographs added yet. Tap &ldquo;+ Add Photograph&rdquo; to attach
                         family frames.
                       </div>
                     ) : (
                       activeDraft.photos.map((photo, idx) => (
                         <article
                           key={photo.id}
-                          className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-6 flex flex-col gap-4"
+                          className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-[14px] shadow-[var(--shadow-card)] p-4 sm:p-6 flex flex-col gap-4"
                         >
                           <div className="flex items-center justify-between gap-4">
                             <span className="font-body text-[13px] text-[#5A5247] truncate">
@@ -3128,6 +3685,16 @@ export function KeeperWorkspace() {
                         </article>
                       ))
                     )}
+
+                    <div className="pt-4 border-t border-[#D9D0BE] flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setActiveSection('links')}
+                        className="inline-flex items-center gap-1.5 min-h-[44px] px-2 font-body text-[0.9375rem] font-medium text-[#7A4E2D] hover:underline underline-offset-4 cursor-pointer"
+                      >
+                        Next: Links →
+                      </button>
+                    </div>
                   </div>
                 )}
 
@@ -3136,10 +3703,10 @@ export function KeeperWorkspace() {
                   <div className="flex flex-col gap-6">
                     <div className="flex flex-wrap items-start justify-between gap-4">
                       <div>
-                        <h1 className="font-display text-[36px] leading-[42px] tracking-[-0.015em] text-[#1C1A17] mb-1.5">
+                        <h1 className="font-display qm-heading-section text-[#1C1A17] mb-1.5">
                           Links
                         </h1>
-                        <p className="font-body text-[15px] text-[#5A5247]">
+                        <p className="font-body text-[0.9375rem] text-[#5A5247]">
                           External family records or archives using http:// or https:// addresses.
                         </p>
                       </div>
@@ -3157,14 +3724,14 @@ export function KeeperWorkspace() {
                             true,
                           )
                         }
-                        className="qm-btn-secondary rounded-full px-5 cursor-pointer"
+                        className="qm-btn-secondary rounded-[10px] px-4 cursor-pointer"
                       >
                         + Add Link
                       </button>
                     </div>
 
                     {activeDraft.links.length === 0 ? (
-                      <div className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-6 font-body text-[15px] text-[#5A5247]">
+                      <div className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-[14px] shadow-[var(--shadow-card)] p-5 sm:p-6 font-body text-[0.9375rem] text-[#5A5247]">
                         No external links added yet.
                       </div>
                     ) : (
@@ -3173,7 +3740,7 @@ export function KeeperWorkspace() {
                         return (
                           <article
                             key={link.id}
-                            className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-6 flex flex-col gap-4"
+                            className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-[14px] shadow-[var(--shadow-card)] p-4 sm:p-6 flex flex-col gap-4"
                           >
                             <div className="flex items-center justify-between gap-4">
                               <span className="font-body text-[14px] font-semibold text-[#5A5247] tabular-nums">
@@ -3358,6 +3925,31 @@ export function KeeperWorkspace() {
           )}
         </div>
       </div>
+
+      {/* STICKY THUMB-ZONE ACTION BAR (< 768px) */}
+      {isEditingLocalDraft && (
+        <div
+          aria-label="Monument actions"
+          className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#FBF9F4]/92 backdrop-blur-md border-t border-[#D9D0BE] px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] shadow-[0_-6px_24px_rgba(28,26,23,0.06)]"
+        >
+          <div className="grid grid-cols-2 gap-3 max-w-lg mx-auto">
+            <button
+              type="button"
+              onClick={() => setMobilePreviewOpen(true)}
+              className="qm-btn-secondary w-full rounded-full px-4 cursor-pointer"
+            >
+              Preview
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleProceedToSeal()}
+              className="qm-btn-primary w-full rounded-full px-4 cursor-pointer"
+            >
+              Review &amp; Seal
+            </button>
+          </div>
+        </div>
+      )}
     </SunlitCanvas>
   );
 }

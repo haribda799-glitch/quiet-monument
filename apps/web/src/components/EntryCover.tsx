@@ -17,7 +17,7 @@ export function EntryCover() {
         </AppLink>
         <AppLink
           to="/workspace"
-          className="inline-flex items-center min-h-[44px] font-body text-body-md text-light-on-surface-variant hover:text-light-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm"
+          className="inline-flex items-center min-h-[44px] px-2 font-body text-[0.9375rem] font-medium text-[#2A2621] hover:text-[#1C1A17] hover:underline underline-offset-4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] rounded-sm"
         >
           Sign in as Keeper
         </AppLink>
@@ -25,15 +25,15 @@ export function EntryCover() {
 
       {/* 2. Centered editorial hero */}
       <main className="relative z-10 w-full max-w-[820px] mx-auto my-auto flex flex-col items-center text-center py-gutter-lg sm:py-gutter-xl">
-        <p className="font-label text-label-sm uppercase text-light-on-surface-variant mb-gutter-md">
+        <p className="font-label text-[0.75rem] leading-4 font-medium tracking-[0.07em] sm:tracking-[0.11em] uppercase text-[#5A5247] mb-gutter-md">
           PRIVATE DIGITAL MONUMENTS
         </p>
 
-        <h1 className="font-display text-[30px] leading-[36px] sm:text-display-lg text-light-on-surface text-balance max-w-2xl mb-gutter-md sm:mb-gutter-lg">
+        <h1 className="font-display qm-heading-landing text-light-on-surface text-balance max-w-2xl mb-gutter-md sm:mb-gutter-lg">
           A quiet place to remember, owned by your family forever.
         </h1>
 
-        <p className="font-body text-base sm:text-body-lg text-light-on-surface-variant text-pretty max-w-xl mb-gutter-lg sm:mb-gutter-xl">
+        <p className="font-body text-[1rem] leading-[1.6] sm:text-[1.125rem] sm:leading-[1.6] text-[#5A5247] text-pretty max-w-xl mb-gutter-lg sm:mb-gutter-xl">
           One calm screen for a loved one&apos;s portrait, voice, and remembrance — with deeper
           stories tucked quietly away. No subscriptions, no social feeds.
         </p>

@@ -319,23 +319,46 @@ export function StewardshipSuccessionPanel({
   return (
     <section
       aria-label="Stewardship and succession"
-      className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl overflow-hidden"
+      className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-[14px] shadow-[var(--shadow-card)] overflow-hidden"
     >
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="w-full min-h-[56px] px-4 sm:px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#EFEAE0]/50 transition-colors cursor-pointer"
+        className="w-full min-h-[56px] px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-3 text-left hover:bg-[#EFEAE0]/50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#7A4E2D]"
       >
         <div className="flex flex-col gap-0.5 min-w-0">
-          <span className="font-body text-[15px] font-semibold text-[#1C1A17]">
+          <span className="font-body text-[0.9375rem] font-semibold text-[#1C1A17]">
             Stewardship &amp; Succession
           </span>
-          <span className="font-body text-[13px] text-[#5A5247]">
+          <span className="sm:hidden font-body text-[0.8125rem] leading-snug text-[#5A5247]">
+            Trusted successor, transfer, or revoke
+          </span>
+          <span className="hidden sm:block font-body text-[0.8125rem] text-[#5A5247]">
             Manage the trusted successor, offer keepership to another person, or revoke this record
           </span>
         </div>
-        <span className="font-body text-[13px] font-medium text-[#7A4E2D] shrink-0">
+        {/* Mobile right chevron indicator (clean tappable card) */}
+        <span
+          aria-hidden="true"
+          className="sm:hidden w-9 h-9 rounded-[10px] bg-[#EFEAE0]/80 border border-[#D9D0BE] flex items-center justify-center text-[#7A4E2D] shrink-0"
+        >
+          <svg
+            className={`w-4 h-4 transition-transform duration-200 ${open ? 'rotate-90' : ''}`}
+            viewBox="0 0 16 16"
+            fill="none"
+          >
+            <path
+              d="M6 3.5L10.5 8L6 12.5"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </span>
+        {/* Desktop secondary Manage toggle */}
+        <span className="hidden sm:inline-flex items-center justify-center min-h-[36px] px-3 rounded-[10px] border border-[#D9D0BE] bg-[#F5F0E6]/70 font-body text-[0.8125rem] font-medium text-[#7A4E2D] shrink-0">
           {open ? 'Hide' : 'Manage'}
         </span>
       </button>
@@ -396,7 +419,7 @@ export function StewardshipSuccessionPanel({
               <button
                 type="submit"
                 disabled={busyAction !== null}
-                className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-full px-5 cursor-pointer disabled:opacity-60"
+                className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-[10px] px-5 cursor-pointer disabled:opacity-60"
               >
                 {busyAction === 'guardian' ? 'Saving...' : 'Update Successor'}
               </button>
@@ -405,7 +428,7 @@ export function StewardshipSuccessionPanel({
                   type="button"
                   disabled={busyAction !== null}
                   onClick={() => void handleClearGuardian()}
-                  className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-full px-4 text-[#5A5247] cursor-pointer disabled:opacity-60"
+                  className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-[10px] px-4 text-[#5A5247] cursor-pointer disabled:opacity-60"
                 >
                   Clear
                 </button>
@@ -441,7 +464,7 @@ export function StewardshipSuccessionPanel({
                   type="button"
                   disabled={busyAction !== null}
                   onClick={() => void handleCancelOffer()}
-                  className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-full px-4 cursor-pointer disabled:opacity-60"
+                  className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-[10px] px-4 cursor-pointer disabled:opacity-60"
                 >
                   {busyAction === 'cancel-offer' ? 'Cancelling...' : 'Cancel Offer'}
                 </button>
@@ -464,7 +487,7 @@ export function StewardshipSuccessionPanel({
                 <button
                   type="submit"
                   disabled={busyAction !== null}
-                  className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-full px-5 cursor-pointer disabled:opacity-60"
+                  className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-[10px] px-5 cursor-pointer disabled:opacity-60"
                 >
                   {busyAction === 'offer' ? 'Offering...' : 'Offer Keepership'}
                 </button>
@@ -626,13 +649,13 @@ export function EntrustedSuccessorCard({
   return (
     <section
       aria-label="Entrusted monument record"
-      className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-4 sm:p-6 flex flex-col gap-5 min-w-0"
+      className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-[14px] shadow-[var(--shadow-card)] p-4 sm:p-6 flex flex-col gap-5 min-w-0"
     >
       <div className="flex flex-col gap-1.5 min-w-0">
-        <span className="font-body text-[13px] font-semibold text-[#7A4E2D]">
+        <span className="font-body text-[0.8125rem] font-semibold text-[#7A4E2D]">
           Entrusted as Successor · {formatRelicStatusLabel(record.status)}
         </span>
-        <h1 className="font-display text-[26px] sm:text-[32px] leading-tight text-[#1C1A17] break-words">
+        <h1 className="font-display qm-heading-sub text-[#1C1A17] break-words">
           Archive #{padded} · Edition {record.edition}
         </h1>
         <p className="font-body text-[15px] text-[#5A5247] text-pretty">
@@ -691,7 +714,7 @@ export function EntrustedSuccessorCard({
               type="button"
               disabled={busyAction !== null || record.status === RELIC_STATUS_REVOKED}
               onClick={() => void handleInitiate()}
-              className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-full px-5 cursor-pointer disabled:opacity-60"
+              className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-[10px] px-5 cursor-pointer disabled:opacity-60"
             >
               {busyAction === 'initiate' ? 'Starting...' : 'Initiate Inheritance'}
             </button>
@@ -826,7 +849,7 @@ export function AcceptKeepershipOfferCard({
   return (
     <section
       aria-label="Accept keepership offer"
-      className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-4 sm:p-5 flex flex-col gap-3 min-w-0"
+      className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-[14px] shadow-[var(--shadow-card)] p-4 sm:p-5 flex flex-col gap-3 min-w-0"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex flex-col gap-0.5 min-w-0">
@@ -865,7 +888,7 @@ export function AcceptKeepershipOfferCard({
         <button
           type="submit"
           disabled={isChecking}
-          className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-full px-5 cursor-pointer disabled:opacity-60"
+          className="qm-btn-secondary w-full sm:w-auto shrink-0 rounded-[10px] px-5 cursor-pointer disabled:opacity-60"
         >
           {isChecking ? 'Checking...' : 'Check Offer'}
         </button>

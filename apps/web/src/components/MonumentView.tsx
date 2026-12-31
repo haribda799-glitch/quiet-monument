@@ -12,6 +12,8 @@ export interface MonumentViewProps {
   deed: OwnershipDeedMetadata;
   relicId: string;
   onDownloadEncryptedArchive?: () => void;
+  /** Renders gracefully inside a scrollable mobile bottom sheet without locking height to 100dvh. */
+  embeddedInSheet?: boolean;
 }
 
 function formatClock(totalSeconds: number): string {
@@ -32,6 +34,7 @@ export function MonumentView({
   deed,
   relicId,
   onDownloadEncryptedArchive,
+  embeddedInSheet = false,
 }: MonumentViewProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<DrawerTabId>('stories');
@@ -97,8 +100,13 @@ export function MonumentView({
 
   return (
     <SunlitCanvas
-      lockedViewport
-      className="px-4 sm:px-gutter-2xl py-gutter-sm sm:py-gutter-lg"
+      lockedViewport={!embeddedInSheet}
+      embedded={embeddedInSheet}
+      className={
+        embeddedInSheet
+          ? 'px-4 py-5 rounded-[14px]'
+          : 'px-4 sm:px-gutter-2xl py-gutter-sm sm:py-gutter-lg'
+      }
     >
       {/* Top quiet space */}
       <div className="h-1 shrink-0" aria-hidden="true" />
@@ -108,14 +116,26 @@ export function MonumentView({
         <div className="w-full grid grid-cols-1 md:grid-cols-12 items-center gap-gutter-md sm:gap-gutter-xl md:gap-gutter-2xl">
           {/* LEFT COLUMN: 4:5 portrait in cotton museum mat + ARCHIVE NO. XXX */}
           <figure className="md:col-span-6 flex flex-col items-center md:items-start">
-            <div className="w-full max-w-[210px] sm:max-w-[290px] md:max-w-[380px] lg:max-w-md max-h-[42dvh] md:max-h-[68dvh] bg-cotton p-gutter-sm sm:p-gutter-md border border-light-outline sunlit-print-shadow rounded-sm">
-              <div className="w-full aspect-[4/5] max-h-[calc(42dvh-18px)] md:max-h-[calc(68dvh-34px)] overflow-hidden rounded-sm bg-cotton-inset">
-                {portraitSrc !== undefined && (
+            <div
+              className={`w-full max-w-[210px] sm:max-w-[290px] md:max-w-[380px] lg:max-w-md ${
+                embeddedInSheet ? '' : 'max-h-[42dvh] md:max-h-[68dvh]'
+              } bg-cotton p-gutter-sm sm:p-gutter-md border border-light-outline sunlit-print-shadow rounded-sm`}
+            >
+              <div
+                className={`w-full aspect-[4/5] ${
+                  embeddedInSheet ? '' : 'max-h-[calc(42dvh-18px)] md:max-h-[calc(68dvh-34px)]'
+                } overflow-hidden rounded-sm bg-cotton-inset`}
+              >
+                {portraitSrc !== undefined ? (
                   <img
                     src={portraitSrc}
                     alt={`Portrait of ${manifest.core.full_name}`}
                     className="w-full h-full object-cover object-top"
                   />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center px-3 text-center font-body text-[0.8125rem] text-light-on-surface-variant">
+                    Portrait appears here
+                  </div>
                 )}
               </div>
             </div>

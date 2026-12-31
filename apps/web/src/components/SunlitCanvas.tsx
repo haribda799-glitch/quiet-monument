@@ -2,8 +2,10 @@ import type { ReactNode } from 'react';
 
 export interface SunlitCanvasProps {
   children: ReactNode;
-  /** Enforces strict single-viewport framing (`h-[100dvh] overflow-hidden`) for MonumentView. */
+  /** Enforces strict single-viewport framing (`100dvh` with `100vh` fallback) for MonumentView. */
   lockedViewport?: boolean;
+  /** Allows embedding cleanly inside a scrollable modal/bottom sheet without locking to 100dvh. */
+  embedded?: boolean;
   className?: string;
 }
 
@@ -13,11 +15,14 @@ export interface SunlitCanvasProps {
 export function SunlitCanvas({
   children,
   lockedViewport = false,
+  embedded = false,
   className = '',
 }: SunlitCanvasProps) {
-  const layoutClass = lockedViewport
-    ? 'h-[100dvh] overflow-hidden'
-    : 'min-h-[100dvh] overflow-x-clip';
+  const layoutClass = embedded
+    ? 'min-h-full overflow-x-clip'
+    : lockedViewport
+      ? 'qm-viewport-locked'
+      : 'qm-viewport-min overflow-x-clip';
 
   return (
     <div

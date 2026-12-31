@@ -7,6 +7,7 @@ import {
   type ChangeEvent,
   type DragEvent,
   type FormEvent,
+  type ReactNode,
 } from 'react';
 import {
   Base58Error,
@@ -158,6 +159,103 @@ export function combineMmDdParts(month: string, day: string, padDay = false): st
     return '';
   }
   return `${cleanMonth}-${cleanDay}`;
+}
+
+export interface DraftAndAccountSheetProps {
+  open: boolean;
+  onClose: () => void;
+  autosaveLabel: string;
+  needsAttention: boolean;
+  accountContent: ReactNode;
+  onExportBackup: () => void;
+  onImportBackup: () => void;
+  onNewMonument: () => void;
+}
+
+/**
+ * Mobile `Draft & Account` bottom sheet.
+ * Deliberately omits a duplicate header subtitle so save status appears once inside the status card.
+ */
+export function DraftAndAccountSheet({
+  open,
+  onClose,
+  autosaveLabel,
+  needsAttention,
+  accountContent,
+  onExportBackup,
+  onImportBackup,
+  onNewMonument,
+}: DraftAndAccountSheetProps) {
+  return (
+    <MobileBottomSheet
+      open={open}
+      onClose={onClose}
+      title="Draft & Account"
+      bodyClassName="px-4 py-4"
+    >
+      <div className="flex flex-col gap-5">
+        {/* Save status card (single location for exact timestamp) */}
+        <div className="rounded-[14px] bg-[#F5F0E6] border border-[#D9D0BE] px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              aria-hidden="true"
+              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                needsAttention ? 'bg-[#C47A3B]' : 'bg-[#5B704E]'
+              }`}
+            />
+            <span
+              aria-live="polite"
+              className="font-body text-[0.875rem] text-[#1C1A17] tabular-nums truncate"
+            >
+              {autosaveLabel}
+            </span>
+          </div>
+          <AppLink
+            to="/"
+            className="font-body text-[0.8125rem] font-medium text-[#7A4E2D] hover:underline shrink-0"
+          >
+            Home
+          </AppLink>
+        </div>
+
+        {/* Keeper Account */}
+        <div className="rounded-[14px] bg-[#FBF9F4] border border-[#D9D0BE] p-4 flex flex-col gap-3 shadow-[var(--shadow-card)]">
+          <span className="font-body text-[0.8125rem] font-semibold text-[#5A5247]">
+            Keeper Account
+          </span>
+          {accountContent}
+        </div>
+
+        {/* Draft Actions */}
+        <div className="rounded-[14px] bg-[#FBF9F4] border border-[#D9D0BE] p-4 flex flex-col gap-2.5 shadow-[var(--shadow-card)]">
+          <span className="font-body text-[0.8125rem] font-semibold text-[#5A5247]">
+            Draft Backup
+          </span>
+          <button
+            type="button"
+            onClick={onExportBackup}
+            className="qm-btn-secondary w-full rounded-[10px] px-4 justify-start cursor-pointer"
+          >
+            Export Backup (.relic-draft.zip)
+          </button>
+          <button
+            type="button"
+            onClick={onImportBackup}
+            className="qm-btn-secondary w-full rounded-[10px] px-4 justify-start cursor-pointer"
+          >
+            Import Backup (.relic-draft.zip)
+          </button>
+          <button
+            type="button"
+            onClick={onNewMonument}
+            className="qm-btn-ghost w-full rounded-[10px] px-4 justify-start text-[#7A4E2D] font-medium cursor-pointer"
+          >
+            + New Monument
+          </button>
+        </div>
+      </div>
+    </MobileBottomSheet>
+  );
 }
 
 export function MobileSectionTabs({
@@ -1688,7 +1786,7 @@ export function KeeperWorkspace() {
                     type="button"
                     aria-label={`Delete draft ${displayName}`}
                     onClick={() => void handleDeleteDraft(item.id)}
-                    className="absolute top-2 right-2 w-8 h-8 flex items-center justify-center rounded-[10px] text-[#5A5247] hover:text-[#8A2C17] hover:bg-[#FDF2EE] opacity-100 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
+                    className="absolute top-2 right-2 w-8 h-8 flex items-center justify-center rounded-[10px] text-[#5A5247] hover:text-[#8A2C17] hover:bg-[#FDF2EE] opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
                   >
                     <span aria-hidden="true" className="text-lg leading-none">
                       ×
@@ -2069,7 +2167,7 @@ export function KeeperWorkspace() {
           aria-expanded={mobileShelfOpen}
           aria-label={`Switch monument, ${mobileActiveTitle}, ${totalMonumentsCount} on shelf`}
           onClick={() => setMobileShelfOpen(true)}
-          className="min-h-[44px] flex-1 min-w-0 rounded-[10px] px-2.5 py-1.5 flex items-center gap-2 text-left hover:bg-[#EFEAE0]/70 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D]"
+          className="min-h-[44px] flex-1 min-w-0 rounded-[10px] px-2.5 py-1.5 flex items-center gap-2 text-left hover:bg-[#EFEAE0]/70 transition-colors cursor-pointer outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D]"
         >
           <span className="font-body text-[0.9375rem] font-semibold text-[#1C1A17] truncate">
             {mobileActiveTitle}
@@ -2093,7 +2191,7 @@ export function KeeperWorkspace() {
           aria-expanded={mobileAccountOpen}
           aria-label="Draft and account"
           onClick={() => setMobileAccountOpen(true)}
-          className="min-h-[44px] min-w-[44px] rounded-[10px] px-2.5 border border-[#D9D0BE] bg-[#F5F0E6]/75 hover:bg-[#EFEAE0] flex items-center gap-2 shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D]"
+          className="min-h-[44px] min-w-[44px] rounded-[10px] px-2.5 border border-[#D9D0BE] bg-[#F5F0E6]/75 hover:bg-[#EFEAE0] flex items-center gap-2 shrink-0 transition-colors cursor-pointer outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D]"
         >
           <span
             aria-label={mobileNeedsAttention ? 'Saving or attention needed' : 'Saved on this device'}
@@ -2277,78 +2375,19 @@ export function KeeperWorkspace() {
       </MobileBottomSheet>
 
       {/* MOBILE BOTTOM SHEET 2: DRAFT & ACCOUNT (< 768px) */}
-      <MobileBottomSheet
+      <DraftAndAccountSheet
         open={mobileAccountOpen}
         onClose={() => setMobileAccountOpen(false)}
-        title="Draft & Account"
-        subtitle={autosaveLabel}
-        bodyClassName="px-4 py-4"
-      >
-        <div className="flex flex-col gap-5">
-          {/* Save status card (progressive disclosure of exact timestamp) */}
-          <div className="rounded-[14px] bg-[#F5F0E6] border border-[#D9D0BE] px-4 py-3 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span
-                aria-hidden="true"
-                className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                  mobileNeedsAttention ? 'bg-[#C47A3B]' : 'bg-[#5B704E]'
-                }`}
-              />
-              <span
-                aria-live="polite"
-                className="font-body text-[0.875rem] text-[#1C1A17] tabular-nums truncate"
-              >
-                {autosaveLabel}
-              </span>
-            </div>
-            <AppLink
-              to="/"
-              className="font-body text-[0.8125rem] font-medium text-[#7A4E2D] hover:underline shrink-0"
-            >
-              Home
-            </AppLink>
-          </div>
-
-          {/* Keeper Account */}
-          <div className="rounded-[14px] bg-[#FBF9F4] border border-[#D9D0BE] p-4 flex flex-col gap-3 shadow-[var(--shadow-card)]">
-            <span className="font-body text-[0.8125rem] font-semibold text-[#5A5247]">
-              Keeper Account
-            </span>
-            {renderKeeperAccountDetails(() => setMobileAccountOpen(false))}
-          </div>
-
-          {/* Draft Actions */}
-          <div className="rounded-[14px] bg-[#FBF9F4] border border-[#D9D0BE] p-4 flex flex-col gap-2.5 shadow-[var(--shadow-card)]">
-            <span className="font-body text-[0.8125rem] font-semibold text-[#5A5247]">
-              Draft Backup
-            </span>
-            <button
-              type="button"
-              onClick={() => void handleSaveDraftLocally()}
-              className="qm-btn-secondary w-full rounded-[10px] px-4 justify-start cursor-pointer"
-            >
-              Export Backup (.relic-draft.zip)
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMobileAccountOpen(false);
-                importInputRef.current?.click();
-              }}
-              className="qm-btn-secondary w-full rounded-[10px] px-4 justify-start cursor-pointer"
-            >
-              Import Backup (.relic-draft.zip)
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleNewMonument()}
-              className="qm-btn-ghost w-full rounded-[10px] px-4 justify-start text-[#7A4E2D] font-medium cursor-pointer"
-            >
-              + New Monument
-            </button>
-          </div>
-        </div>
-      </MobileBottomSheet>
+        autosaveLabel={autosaveLabel}
+        needsAttention={mobileNeedsAttention}
+        accountContent={renderKeeperAccountDetails(() => setMobileAccountOpen(false))}
+        onExportBackup={() => void handleSaveDraftLocally()}
+        onImportBackup={() => {
+          setMobileAccountOpen(false);
+          importInputRef.current?.click();
+        }}
+        onNewMonument={() => void handleNewMonument()}
+      />
 
       {/* MOBILE BOTTOM SHEET 3: LIVE MONUMENT PREVIEW (< 768px) */}
       <MobileBottomSheet

@@ -113,17 +113,19 @@ export function MonumentView({
 
       {/* Clean asymmetrical 2-column spread (desktop) / single-viewport stack (mobile) */}
       <main className="relative z-10 w-full max-w-5xl mx-auto my-auto min-h-0 flex items-center">
-        <div className="w-full grid grid-cols-1 md:grid-cols-12 items-center gap-gutter-md sm:gap-gutter-xl md:gap-gutter-2xl">
+        <div className="w-full grid grid-cols-1 md:grid-cols-12 items-center gap-3 sm:gap-gutter-xl md:gap-gutter-2xl">
           {/* LEFT COLUMN: 4:5 portrait in cotton museum mat + ARCHIVE NO. XXX */}
           <figure className="md:col-span-6 flex flex-col items-center md:items-start">
             <div
-              className={`w-full max-w-[210px] sm:max-w-[290px] md:max-w-[380px] lg:max-w-md ${
-                embeddedInSheet ? '' : 'max-h-[42dvh] md:max-h-[68dvh]'
+              className={`w-full max-w-[180px] sm:max-w-[280px] md:max-w-[380px] lg:max-w-md ${
+                embeddedInSheet ? '' : 'max-h-[34dvh] sm:max-h-[42dvh] md:max-h-[68dvh]'
               } bg-cotton p-gutter-sm sm:p-gutter-md border border-light-outline sunlit-print-shadow rounded-sm`}
             >
               <div
                 className={`w-full aspect-[4/5] ${
-                  embeddedInSheet ? '' : 'max-h-[calc(42dvh-18px)] md:max-h-[calc(68dvh-34px)]'
+                  embeddedInSheet
+                    ? ''
+                    : 'max-h-[calc(34dvh-18px)] sm:max-h-[calc(42dvh-18px)] md:max-h-[calc(68dvh-34px)]'
                 } overflow-hidden rounded-sm bg-cotton-inset`}
               >
                 {portraitSrc !== undefined ? (
@@ -146,23 +148,23 @@ export function MonumentView({
 
           {/* RIGHT COLUMN: Editorial dates, name, note, discreet voice bar, Hold to Remember */}
           <section className="md:col-span-6 flex flex-col items-center md:items-start text-center md:text-left min-w-0 w-full">
-            <p className="font-label text-label-sm uppercase text-light-on-surface-variant tabular-nums mb-gutter-xs sm:mb-gutter-md max-w-full break-words">
+            <p className="font-label text-label-sm uppercase text-light-on-surface-variant tabular-nums mb-1 sm:mb-gutter-md max-w-full break-words">
               {manifest.core.birth_date_display} — {manifest.core.death_date_display}
             </p>
 
-            <h1 className="font-display text-[26px] leading-[32px] sm:text-display-lg-mobile lg:text-display-lg text-light-on-surface text-balance max-w-full break-words [overflow-wrap:anywhere] mb-gutter-sm sm:mb-gutter-lg">
+            <h1 className="font-display text-[26px] leading-[32px] sm:text-display-lg-mobile lg:text-display-lg text-light-on-surface text-balance max-w-full break-words [overflow-wrap:anywhere] mb-1.5 sm:mb-gutter-lg">
               {manifest.core.full_name}
             </h1>
 
             {manifest.core.note !== undefined && manifest.core.note.trim().length > 0 && (
-              <p className="font-body text-body-md sm:text-body-lg text-light-on-surface-variant text-pretty max-w-md w-full break-words mb-gutter-md sm:mb-gutter-xl line-clamp-2">
+              <p className="font-body text-body-md sm:text-body-lg text-light-on-surface-variant text-pretty max-w-md w-full break-words mb-2.5 sm:mb-gutter-xl line-clamp-2">
                 {manifest.core.note}
               </p>
             )}
 
             {/* Minimal inline voice bar (rendered only when voice exists) */}
             {voice !== undefined && voiceSrc !== undefined && (
-              <div className="w-full max-w-sm border-t border-b border-light-outline py-gutter-sm sm:py-gutter-md mb-gutter-md sm:mb-gutter-xl text-left">
+              <div className="w-full max-w-sm border-t border-b border-light-outline py-2 sm:py-gutter-md mb-3 sm:mb-gutter-xl text-left">
                 <audio
                   ref={audioRef}
                   src={voiceSrc}
@@ -237,7 +239,9 @@ export function MonumentView({
             )}
 
             {/* Signature isolated Hold-to-Remember ritual */}
-            <RemembranceRitual relicKey={relicId} />
+            <div className="self-center md:self-start">
+              <RemembranceRitual relicKey={relicId} />
+            </div>
           </section>
         </div>
       </main>

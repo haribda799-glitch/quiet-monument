@@ -7,9 +7,52 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from 'react';
-import { readWarmthState, recordWarmthLit } from '../services/remembranceStorage.js';
+import {
+  clearWarmthState,
+  readWarmthState,
+  recordWarmthLit,
+} from '../services/remembranceStorage.js';
 
-export const RITUAL_HOLD_DURATION_MS = 3000;
+export const RITUAL_HOLD_DURATION_MS = 2100;
+
+export function isReducedMotionPreferred(
+  win: Pick<Window, 'matchMedia'> | null = typeof window !== 'undefined' ? window : null,
+): boolean {
+  try {
+    return Boolean(win?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+  } catch {
+    return false;
+  }
+}
+
+export function preventRitualContextMenu(event: { preventDefault: () => void }): void {
+  event.preventDefault();
+}
+
+export function triggerRitualHaptic(
+  pattern: number | number[],
+  nav: { vibrate?: (p: number | number[]) => boolean } | null =
+    typeof navigator !== 'undefined' ? navigator : null,
+): void {
+  try {
+    nav?.vibrate?.(pattern);
+  } catch {
+    // Silently ignore unsupported devices / iOS Safari.
+  }
+}
+
+export function resolveRitualInteractionOnTrigger(params: {
+  lit: boolean;
+  reducedMotion: boolean;
+}): 'noop' | 'complete-immediately' | 'start-hold' {
+  if (params.lit) {
+    return 'noop';
+  }
+  if (params.reducedMotion) {
+    return 'complete-immediately';
+  }
+  return 'start-hold';
+}
 
 export interface BotanicalBloomState {
   /** Normalized progress clamped to [0, 1]. */
@@ -67,6 +110,8 @@ export function computeBotanicalBloomState(rawProgress: number): BotanicalBloomS
 export interface RemembranceRitualProps {
   /** Isolated identifier for 24-hour local remembrance persistence. */
   relicKey: string;
+  /** Optional override for reduced-motion behavior (used by tests). */
+  reducedMotionOverride?: boolean;
 }
 
 const OUTER_LEFT_PATH =
@@ -83,11 +128,14 @@ const CENTER_PETAL_PATH =
   'M 32 50 C 24.5 40.5, 24.2 24.5, 32 11.5 C 39.8 24.5, 39.5 40.5, 32 50 Z';
 
 /**
- * Isolated `Hold to Remember` signature ritual (`3000ms`).
- * Sculptural 3D side-profile blooming lotus/magnolia bud anchored at basal cup `(32, 50)`
- * with continuous zero-pop sunlit halo, internal cup radiance, and zero outer progress ring.
+ * Isolated `Hold to Remember` signature ritual (`2100ms`).
+ * Sculptural 3D side-profile blooming lotus/magnolia bud centered above the hold pill
+ * so a thumb resting on the button below never obscures the blooming petals.
  */
-export function RemembranceRitual({ relicKey }: RemembranceRitualProps) {
+export function RemembranceRitual({
+  relicKey,
+  reducedMotionOverride,
+}: RemembranceRitualProps) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const groundShadowGradId = `bud-ground-shadow-${uid}`;
   const groundBlurId = `bud-ground-blur-${uid}`;
@@ -111,6 +159,11 @@ export function RemembranceRitual({ relicKey }: RemembranceRitualProps) {
   const [lit, setLit] = useState<boolean>(() => readWarmthState(relicKey));
   const [holding, setHolding] = useState(false);
   const [progress, setProgress] = useState<number>(() => (readWarmthState(relicKey) ? 1 : 0));
+  const [systemReducedMotion, setSystemReducedMotion] = useState<boolean>(() =>
+    isReducedMotionPreferred(),
+  );
+
+  const reducedMotion = reducedMotionOverride ?? systemReducedMotion;
 
   const rafRef = useRef<number | null>(null);
   const holdingRef = useRef(false);
@@ -119,6 +172,30 @@ export function RemembranceRitual({ relicKey }: RemembranceRitualProps) {
   const holdStartRef = useRef<number | null>(null);
   const releaseStartRef = useRef<number | null>(null);
   const releaseFromRef = useRef(0);
+
+  useEffect(() => {
+    if (
+      reducedMotionOverride !== undefined ||
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function'
+    ) {
+      return;
+    }
+    const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const handleChange = () => {
+      setSystemReducedMotion(mediaQuery.matches);
+    };
+    setSystemReducedMotion(mediaQuery.matches);
+    if (typeof mediaQuery.addEventListener === 'function') {
+      mediaQuery.addEventListener('change', handleChange);
+      return () => mediaQuery.removeEventListener('change', handleChange);
+    }
+    if (typeof mediaQuery.addListener === 'function') {
+      mediaQuery.addListener(handleChange);
+      return () => mediaQuery.removeListener(handleChange);
+    }
+    return undefined;
+  }, [reducedMotionOverride]);
 
   useEffect(() => {
     const restored = readWarmthState(relicKey);
@@ -148,13 +225,21 @@ export function RemembranceRitual({ relicKey }: RemembranceRitualProps) {
     setLit(true);
     setProgress(1);
     recordWarmthLit(relicKey);
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      try {
-        navigator.vibrate(30);
-      } catch {
-        // Ignore unsupported or blocked vibration calls.
-      }
-    }
+    triggerRitualHaptic([12, 40, 18]);
+  }, [cancelAnimation, relicKey]);
+
+  const handleRepeat = useCallback(() => {
+    cancelAnimation();
+    clearWarmthState(relicKey);
+    holdingRef.current = false;
+    litRef.current = false;
+    progressRef.current = 0;
+    holdStartRef.current = null;
+    releaseStartRef.current = null;
+    releaseFromRef.current = 0;
+    setHolding(false);
+    setLit(false);
+    setProgress(0);
   }, [cancelAnimation, relicKey]);
 
   const stepHold = useCallback(
@@ -213,6 +298,7 @@ export function RemembranceRitual({ relicKey }: RemembranceRitualProps) {
     holdingRef.current = true;
     setHolding(true);
     holdStartRef.current = null;
+    triggerRitualHaptic(10);
     rafRef.current = requestAnimationFrame(stepHold);
   }, [cancelAnimation, stepHold]);
 
@@ -234,19 +320,60 @@ export function RemembranceRitual({ relicKey }: RemembranceRitualProps) {
     if (event.button !== 0 && event.pointerType === 'mouse') {
       return;
     }
+    event.stopPropagation();
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
     } catch {
       // Synthetic events in tests may not have an active pointerId.
     }
-    startHold();
+    const action = resolveRitualInteractionOnTrigger({
+      lit: litRef.current,
+      reducedMotion,
+    });
+    if (action === 'complete-immediately') {
+      completeRitual();
+      return;
+    }
+    if (action === 'start-hold') {
+      startHold();
+    }
+  };
+
+  const handlePointerUpOrCancel = (event: PointerEvent<HTMLButtonElement>) => {
+    try {
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // Ignore synthetic events without pointer capture.
+    }
+    endHold();
+  };
+
+  const handlePointerLeave = (event: PointerEvent<HTMLButtonElement>) => {
+    try {
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+        return;
+      }
+    } catch {
+      // Proceed to endHold when capture state cannot be inspected.
+    }
+    endHold();
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key === ' ' || event.key === 'Enter') {
       event.preventDefault();
       if (!event.repeat) {
-        startHold();
+        const action = resolveRitualInteractionOnTrigger({
+          lit: litRef.current,
+          reducedMotion,
+        });
+        if (action === 'complete-immediately') {
+          completeRitual();
+        } else if (action === 'start-hold') {
+          startHold();
+        }
       }
     }
   };
@@ -255,6 +382,12 @@ export function RemembranceRitual({ relicKey }: RemembranceRitualProps) {
     if (event.key === ' ' || event.key === 'Enter') {
       event.preventDefault();
       endHold();
+    }
+  };
+
+  const handleReducedMotionClick = () => {
+    if (reducedMotion && !litRef.current) {
+      completeRitual();
     }
   };
 
@@ -294,8 +427,12 @@ export function RemembranceRitual({ relicKey }: RemembranceRitualProps) {
       : undefined;
 
   return (
-    <div className="flex items-center gap-gutter-md">
-      <div className="relative w-[54px] h-[54px] flex items-center justify-center shrink-0">
+    <div className="flex flex-col items-center text-center gap-3.5 select-none">
+      {/* Upper Zone: Unobstructed Lotus Artwork Stage (separate from press target below) */}
+      <div
+        data-ritual-zone="lotus-stage"
+        className="relative w-[68px] h-[68px] flex items-center justify-center shrink-0 pointer-events-none"
+      >
         {/* Permanently mounted Layer 1: Wide blurred sunlit wash (dissolves smoothly into cotton paper) */}
         <div
           className={`herbarium-sunlit-wash absolute -inset-10 rounded-full pointer-events-none ${
@@ -328,31 +465,17 @@ export function RemembranceRitual({ relicKey }: RemembranceRitualProps) {
           aria-hidden="true"
         />
 
-        <button
-          type="button"
-          aria-label={lit ? 'Warmth rests here today' : 'Hold to Remember for 3 seconds'}
-          aria-pressed={lit}
-          onPointerDown={handlePointerDown}
-          onPointerUp={endHold}
-          onPointerLeave={endHold}
-          onPointerCancel={endHold}
-          onContextMenu={(event) => event.preventDefault()}
-          onKeyDown={handleKeyDown}
-          onKeyUp={handleKeyUp}
-          style={{ touchAction: 'none' }}
-          className="relative z-10 w-[54px] h-[54px] rounded-full flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage select-none cursor-pointer"
+        {/* Sculptural 3D side-profile blooming lotus/magnolia bud (68x68px, zero finger occlusion) */}
+        <svg
+          width="68"
+          height="68"
+          viewBox="0 0 64 64"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          className={`relative z-10 ${lit ? 'ritual-blossom-lit' : ''}`}
+          style={continuousBlossomShadow}
+          aria-hidden="true"
         >
-          {/* Sculptural 3D side-profile blooming lotus/magnolia bud (~52x52px, zero outer ring) */}
-          <svg
-            width="52"
-            height="52"
-            viewBox="0 0 64 64"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            className={lit ? 'ritual-blossom-lit' : ''}
-            style={continuousBlossomShadow}
-            aria-hidden="true"
-          >
             <defs>
               {/* Soft elliptical paper ground shadow beneath calyx */}
               <radialGradient id={groundShadowGradId} cx="50%" cy="50%" r="50%">
@@ -682,17 +805,82 @@ export function RemembranceRitual({ relicKey }: RemembranceRitualProps) {
               <path d="M 32 50.5 Q 32 53.6 32 56.0" strokeOpacity="0.78" />
             </g>
           </svg>
-        </button>
       </div>
 
-      <div className="flex flex-col items-start gap-gutter-xs">
-        <span className="font-label text-label-lg text-light-on-surface">
-          {lit ? 'Moment Held' : 'Hold to Remember'}
-        </span>
-        <span className="font-label text-label-sm text-light-on-surface-variant">
-          {lit ? 'Warmth rests here today' : 'Press and hold · 3 seconds'}
-        </span>
+      {/* Lower Zone: Centered Tactile Hold Control / Completed Confirmation */}
+      <div
+        data-ritual-zone="hold-control"
+        className="flex flex-col items-center gap-1.5"
+      >
+        {!lit ? (
+          <>
+            <button
+              type="button"
+              aria-label={
+                reducedMotion ? 'Tap to Remember' : 'Hold to Remember for 2 seconds'
+              }
+              aria-pressed={false}
+              onPointerDown={handlePointerDown}
+              onPointerUp={handlePointerUpOrCancel}
+              onPointerCancel={handlePointerUpOrCancel}
+              onPointerLeave={handlePointerLeave}
+              onContextMenu={preventRitualContextMenu}
+              onKeyDown={handleKeyDown}
+              onKeyUp={handleKeyUp}
+              onClick={handleReducedMotionClick}
+              style={{
+                touchAction: 'none',
+                userSelect: 'none',
+                WebkitUserSelect: 'none',
+                WebkitTouchCallout: 'none',
+              }}
+              className={`qm-ritual-trigger relative overflow-hidden min-h-[44px] min-w-[208px] px-6 py-2.5 rounded-full border bg-[#FAF8F3]/95 text-[#1E1D1B] shadow-[0_2px_10px_rgba(30,29,27,0.05)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] focus-visible:ring-offset-2 focus-visible:ring-offset-[#F4F1E8] transition-colors cursor-pointer flex items-center justify-center ${
+                holding ? 'border-[#7A4E2D]' : 'border-[#8C8272] hover:border-[#6B655D]'
+              }`}
+            >
+              {/* Translucent warm sunlit fill */}
+              <span
+                aria-hidden="true"
+                className="absolute inset-0 bg-[#E6A95C]/24 origin-left pointer-events-none"
+                style={{ transform: `scaleX(${progress.toFixed(4)})` }}
+              />
+              {/* Subtle 2px bottom progress bar */}
+              <span
+                aria-hidden="true"
+                className="absolute inset-x-0 bottom-0 h-[2px] bg-[#C47A3B]/85 origin-left pointer-events-none"
+                style={{ transform: `scaleX(${progress.toFixed(4)})` }}
+              />
+              <span className="relative z-10 font-body text-[0.9375rem] font-medium text-[#1E1D1B]">
+                Hold to Remember
+              </span>
+            </button>
+            <span className="font-label text-[0.75rem] text-light-on-surface-variant">
+              {reducedMotion ? 'Tap gently to remember' : 'Hold gently · 2 sec'}
+            </span>
+          </>
+        ) : (
+          <div className="flex flex-col items-center gap-1 min-h-[64px] justify-center">
+            <span className="font-body text-[0.9375rem] font-medium text-light-on-surface">
+              Moment remembered
+            </span>
+            <div className="flex items-center justify-center gap-2 font-label text-[0.75rem] text-light-on-surface-variant">
+              <span>A quiet moment held</span>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={handleRepeat}
+                className="min-h-[32px] px-1.5 rounded-[8px] font-body text-[0.75rem] font-medium text-[#7A4E2D] hover:underline underline-offset-4 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] cursor-pointer"
+              >
+                Hold again
+              </button>
+            </div>
+          </div>
+        )}
       </div>
+
+      <span role="status" aria-live="polite" className="sr-only">
+        {lit ? 'Moment remembered. A quiet moment held.' : ''}
+      </span>
     </div>
   );
 }

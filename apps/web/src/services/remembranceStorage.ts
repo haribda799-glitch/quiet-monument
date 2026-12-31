@@ -63,3 +63,20 @@ export function recordWarmthLit(
     // Ignore storage quota or private browsing errors cleanly.
   }
 }
+
+/**
+ * Clears any persisted remembrance timestamp so the visitor can repeat the ritual.
+ */
+export function clearWarmthState(
+  relicKey: string,
+  storage: Pick<Storage, 'removeItem'> | null = resolveDefaultStorage(),
+): void {
+  if (storage === null || relicKey.trim().length === 0) {
+    return;
+  }
+  try {
+    storage.removeItem(getWarmthStorageKey(relicKey));
+  } catch {
+    // Ignore storage access errors cleanly.
+  }
+}

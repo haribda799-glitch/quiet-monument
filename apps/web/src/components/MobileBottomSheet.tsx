@@ -67,8 +67,9 @@ export function MobileBottomSheet({
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
 
-  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const closedViaKeyboardRef = useRef(false);
   const touchStartYRef = useRef<number | null>(null);
   const touchStartTimeRef = useRef<number>(0);
 
@@ -97,12 +98,13 @@ export function MobileBottomSheet({
     return () => clearTimeout(timer);
   }, [open, rendered]);
 
-  // Lock background page scroll, trap Escape, and restore focus cleanly on close
+  // Lock background page scroll, handle Escape, and avoid sticky touch focus rings on open/close
   useEffect(() => {
     if (!open || typeof document === 'undefined') {
       return;
     }
 
+    closedViaKeyboardRef.current = false;
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
@@ -110,12 +112,13 @@ export function MobileBottomSheet({
     document.body.style.overflow = 'hidden';
 
     const focusTimer = setTimeout(() => {
-      closeButtonRef.current?.focus();
+      panelRef.current?.focus({ preventScroll: true });
     }, 0);
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
+        closedViaKeyboardRef.current = true;
         onClose();
       }
     };
@@ -126,8 +129,8 @@ export function MobileBottomSheet({
       document.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = prevOverflow;
       const prev = previousFocusRef.current;
-      if (prev !== null && prev.isConnected) {
-        prev.focus();
+      if (closedViaKeyboardRef.current && prev !== null && prev.isConnected) {
+        prev.focus({ preventScroll: true });
       }
     };
   }, [open, onClose]);
@@ -187,6 +190,8 @@ export function MobileBottomSheet({
 
       {/* Sheet panel */}
       <div
+        ref={panelRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -198,7 +203,7 @@ export function MobileBottomSheet({
             ? { transform: `translateY(${Math.round(dragOffsetY)}px)` }
             : undefined
         }
-        className="qm-sheet-panel relative z-10 w-full rounded-t-[18px] bg-[#FBF9F4] border-t border-[#D9D0BE] shadow-[0_-12px_36px_rgba(28,26,23,0.14)] flex flex-col overflow-hidden"
+        className="qm-sheet-panel relative z-10 w-full rounded-t-[18px] bg-[#FBF9F4] border-t border-[#D9D0BE] shadow-[0_-12px_36px_rgba(28,26,23,0.14)] flex flex-col overflow-hidden outline-none focus:outline-none"
       >
         {/* Top drag-handle & header area: ONLY this zone handles swipe-to-dismiss */}
         <div
@@ -228,11 +233,10 @@ export function MobileBottomSheet({
             <div className="flex items-center gap-1.5 shrink-0">
               {headerAction}
               <button
-                ref={closeButtonRef}
                 type="button"
                 aria-label={`Close ${title}`}
                 onClick={onClose}
-                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[10px] flex items-center justify-center text-[#5A5247] hover:text-[#1C1A17] hover:bg-[#EFEAE0] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D]"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[10px] flex items-center justify-center text-[#5A5247] hover:text-[#1C1A17] hover:bg-[#EFEAE0] transition-colors cursor-pointer outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D]"
               >
                 <span aria-hidden="true" className="text-[1.375rem] leading-none">
                   ×

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { EntryCover } from '../src/components/EntryCover.js';
 import {
+  DraftAndAccountSheet,
   MobileSectionTabs,
   buildMobileSectionTabs,
   combineMmDdParts,
@@ -15,6 +16,17 @@ import {
   shouldDismissSheetOnSwipe,
 } from '../src/components/MobileBottomSheet.js';
 import { MonumentView } from '../src/components/MonumentView.js';
+import {
+  RITUAL_HOLD_DURATION_MS,
+  RemembranceRitual,
+  preventRitualContextMenu,
+  resolveRitualInteractionOnTrigger,
+  triggerRitualHaptic,
+} from '../src/components/RemembranceRitual.js';
+import {
+  EDITION_FAMILY_PASS_KEY_PLACEHOLDER,
+  FamilyPassKeyContinuitySection,
+} from '../src/components/SealingDesk.js';
 import { StewardshipSuccessionPanel } from '../src/components/StewardshipPanel.js';
 import { TestnetBanner, getTestnetBannerCopy } from '../src/components/TestnetBanner.js';
 import {
@@ -29,6 +41,11 @@ import {
   ZERO_ADDRESS,
 } from '../src/services/chain.js';
 import { createEmptyDraft } from '../src/services/draftStore.js';
+import {
+  clearWarmthState,
+  readWarmthState,
+  recordWarmthLit,
+} from '../src/services/remembranceStorage.js';
 
 describe('@quiet-monument/web Mobile UX Redesign (M1-M11)', () => {
   it('renders MobileBottomSheet when open, hides when closed, and evaluates swipe-to-dismiss thresholds', () => {
@@ -270,5 +287,158 @@ describe('@quiet-monument/web Mobile UX Redesign (M1-M11)', () => {
     expect(stewardshipHtml).toContain('rounded-[14px]');
     expect(stewardshipHtml).toContain('Trusted successor, transfer, or revoke');
     expect(stewardshipHtml).toContain('aria-expanded="false"');
+  });
+
+  it('separates lotus stage above hold pill with 2100ms hold, touch hygiene, haptics, and reduced-motion single tap', () => {
+    expect(RITUAL_HOLD_DURATION_MS).toBe(2100);
+
+    const idleHtml = renderToStaticMarkup(
+      createElement(RemembranceRitual, { relicKey: 'ritual-sep-1' }),
+    );
+    const lotusIdx = idleHtml.indexOf('data-ritual-zone="lotus-stage"');
+    const controlIdx = idleHtml.indexOf('data-ritual-zone="hold-control"');
+    expect(lotusIdx).toBeGreaterThan(-1);
+    expect(controlIdx).toBeGreaterThan(lotusIdx);
+
+    const lotusSection = idleHtml.slice(lotusIdx, controlIdx);
+    const controlSection = idleHtml.slice(controlIdx);
+
+    // 68x68 lotus SVG lives strictly inside lotus-stage above the press button (not inside <button>)
+    expect(lotusSection).toContain('<svg width="68" height="68"');
+    expect(lotusSection).not.toContain('<button');
+    expect(controlSection).toContain('<button');
+    expect(controlSection).not.toContain('<svg');
+    expect(controlSection).toContain('Hold to Remember');
+    expect(controlSection).toContain('Hold gently · 2 sec');
+    expect(controlSection).toContain('touch-action:none');
+    expect(controlSection).toContain('-webkit-touch-callout:none');
+    expect(controlSection).toContain('focus-visible:ring-2');
+
+    // Context menu long-press prevention
+    let prevented = false;
+    preventRitualContextMenu({
+      preventDefault: () => {
+        prevented = true;
+      },
+    });
+    expect(prevented).toBe(true);
+
+    // Reduced motion enables single-tap completion without requiring 2s hold
+    expect(resolveRitualInteractionOnTrigger({ lit: true, reducedMotion: false })).toBe('noop');
+    expect(
+      resolveRitualInteractionOnTrigger({ lit: false, reducedMotion: true }),
+    ).toBe('complete-immediately');
+    expect(
+      resolveRitualInteractionOnTrigger({ lit: false, reducedMotion: false }),
+    ).toBe('start-hold');
+
+    const reducedMotionHtml = renderToStaticMarkup(
+      createElement(RemembranceRitual, {
+        relicKey: 'ritual-rm-1',
+        reducedMotionOverride: true,
+      }),
+    );
+    expect(reducedMotionHtml).toContain('Tap gently to remember');
+    expect(reducedMotionHtml).toContain('aria-label="Tap to Remember"');
+
+    // Guarded optional haptics
+    const patterns: Array<number | number[]> = [];
+    triggerRitualHaptic(10, {
+      vibrate: (p) => {
+        patterns.push(p);
+        return true;
+      },
+    });
+    triggerRitualHaptic([12, 40, 18], {
+      vibrate: (p) => {
+        patterns.push(p);
+        return true;
+      },
+    });
+    expect(patterns).toEqual([10, [12, 40, 18]]);
+    // Never throws when vibrate is absent or throws
+    expect(() => triggerRitualHaptic(10, null)).not.toThrow();
+    expect(() =>
+      triggerRitualHaptic(10, {
+        vibrate: () => {
+          throw new Error('Blocked');
+        },
+      }),
+    ).not.toThrow();
+
+    // Persistence clear helper and completed state confirmation
+    const store = new Map<string, string>();
+    const memoryStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+      removeItem: (key: string) => {
+        store.delete(key);
+      },
+    };
+    const origLocalStorage = globalThis.localStorage;
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: memoryStorage,
+    });
+    try {
+      const nowMs = Date.now();
+      recordWarmthLit('ritual-lit-1', nowMs, memoryStorage);
+      expect(readWarmthState('ritual-lit-1', nowMs, memoryStorage)).toBe(true);
+
+      const litHtml = renderToStaticMarkup(
+        createElement(RemembranceRitual, { relicKey: 'ritual-lit-1' }),
+      );
+      expect(litHtml).toContain('Moment remembered');
+      expect(litHtml).toContain('A quiet moment held');
+      expect(litHtml).toContain('Hold again');
+      expect(litHtml).toContain('aria-live="polite"');
+
+      clearWarmthState('ritual-lit-1', memoryStorage);
+      expect(readWarmthState('ritual-lit-1', nowMs, memoryStorage)).toBe(false);
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: origLocalStorage,
+      });
+    }
+  });
+
+  it('uses concise non-truncating placeholder in SealingDesk Edition 2+ Family Pass key input', () => {
+    expect(EDITION_FAMILY_PASS_KEY_PLACEHOLDER).toBe('Paste key or Family Pass link');
+
+    const sectionHtml = renderToStaticMarkup(
+      createElement(FamilyPassKeyContinuitySection, {
+        nextEdition: 2,
+        inMemoryKey: null,
+        existingKeyInput: '',
+        existingKeyError: null,
+        rotateKeyOptIn: false,
+        onExistingKeyChange: () => {},
+        onToggleRotateKey: () => {},
+      }),
+    );
+    expect(sectionHtml).toContain('placeholder="Paste key or Family Pass link"');
+    expect(sectionHtml).not.toContain('Paste Recovery Key or full Family Pass link');
+  });
+
+  it('renders save timestamp once inside Draft & Account bottom sheet without header duplication', () => {
+    const saveTimestamp = 'Saved on this device · 18:35';
+    const sheetHtml = renderToStaticMarkup(
+      createElement(DraftAndAccountSheet, {
+        open: true,
+        onClose: () => {},
+        autosaveLabel: saveTimestamp,
+        needsAttention: false,
+        accountContent: createElement('p', null, 'Local Sandbox Account'),
+        onExportBackup: () => {},
+        onImportBackup: () => {},
+        onNewMonument: () => {},
+      }),
+    );
+    const matches = sheetHtml.match(/Saved on this device · 18:35/g) ?? [];
+    expect(matches).toHaveLength(1);
+    expect(sheetHtml).toContain('Draft &amp; Account');
   });
 });

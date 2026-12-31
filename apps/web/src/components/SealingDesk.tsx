@@ -95,6 +95,115 @@ function sanitizeMirrorSubstatus(raw: string | null): string | null {
   return trimmed.length > 120 ? `${trimmed.slice(0, 117)}...` : trimmed;
 }
 
+export const EDITION_FAMILY_PASS_KEY_PLACEHOLDER = 'Paste key or Family Pass link';
+
+export interface FamilyPassKeyContinuitySectionProps {
+  nextEdition: number;
+  inMemoryKey: string | null;
+  existingKeyInput: string;
+  existingKeyError: string | null;
+  rotateKeyOptIn: boolean;
+  onExistingKeyChange: (nextValue: string) => void;
+  onToggleRotateKey: (checked: boolean) => void;
+}
+
+/**
+ * Edition 2+ Family Pass key continuity card (reuses existing key by default,
+ * with explicit opt-in rotation). Exported for focused unit/SSR testing.
+ */
+export function FamilyPassKeyContinuitySection({
+  nextEdition,
+  inMemoryKey,
+  existingKeyInput,
+  existingKeyError,
+  rotateKeyOptIn,
+  onExistingKeyChange,
+  onToggleRotateKey,
+}: FamilyPassKeyContinuitySectionProps) {
+  return (
+    <section
+      aria-label="Family Pass key continuity"
+      className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-5 flex flex-col gap-3.5"
+    >
+      <div className="flex flex-col gap-0.5">
+        <h2 className="font-body text-[14px] font-semibold text-[#1C1A17]">
+          Family Pass key for Edition {nextEdition}
+        </h2>
+        <p className="font-body text-[14px] text-[#5A5247] text-pretty">
+          By default, your existing Family Pass Key is reused so links and printed A4 Passports
+          already shared with family automatically open the new edition.
+        </p>
+      </div>
+
+      {!rotateKeyOptIn &&
+        (inMemoryKey !== null ? (
+          <div className="px-4 py-3 bg-[#F5F0E6] border border-[#D9D0BE] rounded-lg flex items-center gap-2.5 font-body text-[14px] text-[#4E5947]">
+            <span
+              className="w-2 h-2 rounded-full bg-[#6E7462] shrink-0"
+              aria-hidden="true"
+            />
+            <span>
+              Existing Family Pass Key ready in memory (previous links &amp; passports stay valid)
+            </span>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="existing-family-pass-key"
+              className="font-body text-[14px] font-medium text-[#1C1A17]"
+            >
+              Paste your current Family Pass Key to keep existing links &amp; passports working
+            </label>
+            <input
+              id="existing-family-pass-key"
+              type="text"
+              value={existingKeyInput}
+              aria-invalid={existingKeyError !== null}
+              onChange={(e) => onExistingKeyChange(e.target.value)}
+              placeholder={EDITION_FAMILY_PASS_KEY_PLACEHOLDER}
+              autoComplete="off"
+              spellCheck={false}
+              className="qm-input font-label text-base sm:text-[14px]"
+            />
+            <span className="font-body text-[13px] text-[#5A5247]">
+              Your key is used only in memory on this device and never saved to disk or any server.
+            </span>
+            {existingKeyError !== null && (
+              <p
+                role="alert"
+                className="flex items-start gap-1.5 text-[13px] text-[#8A2C17]"
+              >
+                <WarningIcon />
+                <span>{existingKeyError}</span>
+              </p>
+            )}
+          </div>
+        ))}
+
+      <label className="flex items-start gap-3 min-h-[44px] pt-2 border-t border-[#D9D0BE] cursor-pointer select-none">
+        <input
+          type="checkbox"
+          checked={rotateKeyOptIn}
+          onChange={(e) => onToggleRotateKey(e.target.checked)}
+          className="qm-checkbox mt-0.5"
+        />
+        <span className="flex flex-col gap-0.5">
+          <span className="font-body text-[14px] font-medium text-[#1C1A17]">
+            Generate a brand-new Family Pass Key instead (revokes all previous links and printed
+            passports)
+          </span>
+          {rotateKeyOptIn && (
+            <span className="font-body text-[13px] text-[#5C4400]">
+              You will need to share the new Family Pass link and print a new A4 Passport after
+              sealing.
+            </span>
+          )}
+        </span>
+      </label>
+    </section>
+  );
+}
+
 function MirrorSpinner() {
   return (
     <svg
@@ -1520,95 +1629,21 @@ export function SealingDesk() {
 
             {/* Family Pass Key Continuity (Edition 2+) */}
             {draft.sealedMeta !== undefined && (
-              <section
-                aria-label="Family Pass key continuity"
-                className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-5 flex flex-col gap-3.5"
-              >
-                <div className="flex flex-col gap-0.5">
-                  <h2 className="font-body text-[14px] font-semibold text-[#1C1A17]">
-                    Family Pass key for Edition {draft.sealedMeta.edition + 1}
-                  </h2>
-                  <p className="font-body text-[14px] text-[#5A5247] text-pretty">
-                    By default, your existing Family Pass Key is reused so links and printed A4
-                    Passports already shared with family automatically open the new edition.
-                  </p>
-                </div>
-
-                {!rotateKeyOptIn &&
-                  (inMemoryKey !== null ? (
-                    <div className="px-4 py-3 bg-[#F5F0E6] border border-[#D9D0BE] rounded-lg flex items-center gap-2.5 font-body text-[14px] text-[#4E5947]">
-                      <span
-                        className="w-2 h-2 rounded-full bg-[#6E7462] shrink-0"
-                        aria-hidden="true"
-                      />
-                      <span>
-                        Existing Family Pass Key ready in memory (previous links &amp; passports
-                        stay valid)
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col gap-1.5">
-                      <label
-                        htmlFor="existing-family-pass-key"
-                        className="font-body text-[14px] font-medium text-[#1C1A17]"
-                      >
-                        Paste your current Family Pass Key to keep existing links &amp; passports
-                        working
-                      </label>
-                      <input
-                        id="existing-family-pass-key"
-                        type="text"
-                        value={existingKeyInput}
-                        aria-invalid={existingKeyError !== null}
-                        onChange={(e) => {
-                          setExistingKeyError(null);
-                          setExistingKeyInput(e.target.value);
-                        }}
-                        placeholder="Paste Recovery Key or full Family Pass link"
-                        autoComplete="off"
-                        spellCheck={false}
-                        className="qm-input font-label text-base sm:text-[14px]"
-                      />
-                      <span className="font-body text-[13px] text-[#5A5247]">
-                        Your key is used only in memory on this device and never saved to disk or
-                        any server.
-                      </span>
-                      {existingKeyError !== null && (
-                        <p
-                          role="alert"
-                          className="flex items-start gap-1.5 text-[13px] text-[#8A2C17]"
-                        >
-                          <WarningIcon />
-                          <span>{existingKeyError}</span>
-                        </p>
-                      )}
-                    </div>
-                  ))}
-
-                <label className="flex items-start gap-3 min-h-[44px] pt-2 border-t border-[#D9D0BE] cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={rotateKeyOptIn}
-                    onChange={(e) => {
-                      setRotateKeyOptIn(e.target.checked);
-                      setExistingKeyError(null);
-                    }}
-                    className="qm-checkbox mt-0.5"
-                  />
-                  <span className="flex flex-col gap-0.5">
-                    <span className="font-body text-[14px] font-medium text-[#1C1A17]">
-                      Generate a brand-new Family Pass Key instead (revokes all previous links and
-                      printed passports)
-                    </span>
-                    {rotateKeyOptIn && (
-                      <span className="font-body text-[13px] text-[#5C4400]">
-                        You will need to share the new Family Pass link and print a new A4 Passport
-                        after sealing.
-                      </span>
-                    )}
-                  </span>
-                </label>
-              </section>
+              <FamilyPassKeyContinuitySection
+                nextEdition={draft.sealedMeta.edition + 1}
+                inMemoryKey={inMemoryKey}
+                existingKeyInput={existingKeyInput}
+                existingKeyError={existingKeyError}
+                rotateKeyOptIn={rotateKeyOptIn}
+                onExistingKeyChange={(nextValue) => {
+                  setExistingKeyError(null);
+                  setExistingKeyInput(nextValue);
+                }}
+                onToggleRotateKey={(checked) => {
+                  setRotateKeyOptIn(checked);
+                  setExistingKeyError(null);
+                }}
+              />
             )}
 
             {/* Confirmation Checkbox & Primary Seal Action */}

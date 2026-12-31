@@ -1,9 +1,14 @@
-import { createElement } from 'react';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { EntryCover } from '../src/components/EntryCover.js';
 import {
   DraftAndAccountSheet,
+  KeeperWorkspace,
   MobileSectionTabs,
   buildMobileSectionTabs,
   combineMmDdParts,
@@ -40,7 +45,8 @@ import {
   RELIC_STATUS_ACTIVE,
   ZERO_ADDRESS,
 } from '../src/services/chain.js';
-import { createEmptyDraft } from '../src/services/draftStore.js';
+import { createEmptyDraft, saveDraft } from '../src/services/draftStore.js';
+import { resetSandboxMemoryStores } from '../src/services/idbStore.js';
 import {
   clearWarmthState,
   readWarmthState,
@@ -441,4 +447,631 @@ describe('@quiet-monument/web Mobile UX Redesign (M1-M11)', () => {
     expect(matches).toHaveLength(1);
     expect(sheetHtml).toContain('Draft &amp; Account');
   });
+
+  it('transitions KeeperWorkspace desktop Preview <-> Return to Workspace without React hook-order error #300', async () => {
+    await withMinimalDom('/workspace', async ({ doc, container }) => {
+      resetSandboxMemoryStores();
+      const seeded = createEmptyDraft();
+      await saveDraft({
+        ...seeded,
+        fullName: 'Иван Петрович Соколов',
+        birthDateDisplay: '1941',
+        deathDateDisplay: '2018',
+        portrait: {
+          filename: 'portrait.jpg',
+          path: 'media/portrait.jpg',
+          mime: 'image/jpeg',
+          bytes: new Uint8Array([1, 2, 3, 4]),
+        },
+      });
+
+      const root = createRoot(container as unknown as HTMLElement);
+      try {
+        await act(async () => {
+          root.render(createElement(KeeperWorkspace));
+        });
+        // Flush async IndexedDB/memory shelf load effect
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        });
+        expect(container.textContent).toContain('Monument Cover');
+
+        // First <button> reading "Preview" is the desktop top-bar Preview trigger (sets previewMode=true)
+        const previewBtn = container.queryAll(
+          (n) => n.tagName === 'BUTTON' && n.textContent.trim() === 'Preview',
+        )[0];
+        expect(previewBtn).toBeDefined();
+
+        await act(async () => {
+          previewBtn!.click();
+        });
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        });
+
+        expect(container.textContent).toContain('← Return to Workspace');
+        expect(container.textContent).toContain('Иван Петрович Соколов');
+
+        const returnBtn = container.queryAll(
+          (n) =>
+            n.tagName === 'BUTTON' && n.getAttribute('aria-label') === 'Return to Workspace',
+        )[0];
+        expect(returnBtn).toBeDefined();
+
+        await act(async () => {
+          returnBtn!.click();
+        });
+        expect(container.textContent).toContain('Monument Cover');
+        expect(doc.body.childNodes.length).toBeGreaterThan(0);
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+  });
+
+  it('handles multi-render transitions for MobileBottomSheet and RemembranceRitual cleanly', async () => {
+    await withMinimalDom('/example', async ({ container }) => {
+      const sheetContainer = container.ownerDocument.createElement('div');
+      const ritualContainer = container.ownerDocument.createElement('div');
+      container.appendChild(sheetContainer);
+      container.appendChild(ritualContainer);
+
+      const sheetRoot = createRoot(sheetContainer as unknown as HTMLElement);
+      const ritualRoot = createRoot(ritualContainer as unknown as HTMLElement);
+
+      try {
+        await act(async () => {
+          sheetRoot.render(
+            createElement(MobileBottomSheet, {
+              open: false,
+              onClose: () => {},
+              title: 'Family Shelf',
+              children: createElement('p', null, 'Sheet content'),
+            }),
+          );
+        });
+        expect(sheetContainer.textContent).toBe('');
+
+        await act(async () => {
+          sheetRoot.render(
+            createElement(MobileBottomSheet, {
+              open: true,
+              onClose: () => {},
+              title: 'Family Shelf',
+              children: createElement('p', null, 'Sheet content'),
+            }),
+          );
+        });
+        expect(sheetContainer.textContent).toContain('Sheet content');
+
+        await act(async () => {
+          sheetRoot.render(
+            createElement(MobileBottomSheet, {
+              open: false,
+              onClose: () => {},
+              title: 'Family Shelf',
+              children: createElement('p', null, 'Sheet content'),
+            }),
+          );
+        });
+
+        await act(async () => {
+          ritualRoot.render(
+            createElement(RemembranceRitual, {
+              relicKey: 'multi-render-lotus',
+              reducedMotionOverride: true,
+            }),
+          );
+        });
+        expect(ritualContainer.textContent).toContain('Hold to Remember');
+
+        const triggerBtn = ritualContainer.queryAll(
+          (n) => n.tagName === 'BUTTON' && n.textContent.includes('Hold to Remember'),
+        )[0];
+        expect(triggerBtn).toBeDefined();
+
+        await act(async () => {
+          triggerBtn!.click();
+        });
+        expect(ritualContainer.textContent).toContain('Moment remembered');
+        expect(ritualContainer.textContent).toContain('Hold again');
+
+        const repeatBtn = ritualContainer.queryAll(
+          (n) => n.tagName === 'BUTTON' && n.textContent.trim() === 'Hold again',
+        )[0];
+        expect(repeatBtn).toBeDefined();
+
+        await act(async () => {
+          repeatBtn!.click();
+        });
+        expect(ritualContainer.textContent).toContain('Hold to Remember');
+      } finally {
+        await act(async () => {
+          sheetRoot.unmount();
+          ritualRoot.unmount();
+        });
+      }
+    });
+  });
+
+  it('enforces Rules of Hooks across all components and custom hooks in apps/web/src', () => {
+    const srcDir = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../src',
+    );
+    const sourceFiles: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const fullPath = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(fullPath);
+        } else if (/\.(ts|tsx)$/.test(entry.name)) {
+          sourceFiles.push(fullPath);
+        }
+      }
+    };
+    walk(srcDir);
+
+    const hookCallRe = /(?<![.\w])(use[A-Z][A-Za-z0-9_]*)\s*\(/g;
+    const fnDeclRe = /^(?:export\s+)?function\s+([A-Z][A-Za-z0-9_]*|use[A-Z][A-Za-z0-9_]*)\s*\(/;
+    const violations: string[] = [];
+
+    for (const filePath of sourceFiles.sort()) {
+      const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
+      for (let i = 0; i < lines.length; i += 1) {
+        const match = fnDeclRe.exec(lines[i]!);
+        if (match === null) continue;
+        const fnName = match[1]!;
+
+        const src = lines.slice(i).join('\n');
+        let pos = src.indexOf('(');
+        let pdepth = 0;
+        while (pos >= 0 && pos < src.length) {
+          const ch = src[pos];
+          if (ch === '(') pdepth += 1;
+          else if (ch === ')') {
+            pdepth -= 1;
+            if (pdepth === 0) {
+              pos += 1;
+              break;
+            }
+          }
+          pos += 1;
+        }
+
+        let bdepth = 0;
+        let adepth = 0;
+        let seenColon = false;
+        while (pos < src.length) {
+          const ch = src[pos];
+          if (ch === ':' && bdepth === 0 && adepth === 0) seenColon = true;
+          else if (ch === '<') adepth += 1;
+          else if (ch === '>' && adepth > 0) adepth -= 1;
+          else if (ch === '{') {
+            if (!seenColon) break;
+            const prevNonWs = src.slice(0, pos).trimEnd().slice(-1);
+            if (prevNonWs === ':' || prevNonWs === '|' || prevNonWs === '&') {
+              bdepth += 1;
+            } else if (bdepth === 0) {
+              break;
+            } else {
+              bdepth += 1;
+            }
+          } else if (ch === '}' && bdepth > 0) {
+            bdepth -= 1;
+            if (bdepth === 0) seenColon = false;
+          }
+          pos += 1;
+        }
+
+        const bodyOpenLine = i + 1 + (src.slice(0, pos).match(/\n/g)?.length ?? 0);
+        const bodyLines = src.slice(pos + 1).split(/\r?\n/);
+        const blockStack: Array<'comp' | 'ctrl' | 'nested_fn'> = ['comp'];
+        let pendingKind: 'ctrl' | 'nested_fn' = 'ctrl';
+        const compHooks: Array<{ line: number; name: string; inCtrl: boolean }> = [];
+        const compReturns: number[] = [];
+
+        for (let rel = 0; rel < bodyLines.length; rel += 1) {
+          const lineNo = bodyOpenLine + rel;
+          const cleaned = bodyLines[rel]!
+            .replace(/\/\/.*$/, '')
+            .replace(/'[^']*'|"[^"]*"|`[^`]*`/g, '""');
+
+          const inNested = blockStack.includes('nested_fn');
+          if (!inNested) {
+            const beforeArrow = cleaned.split('=>')[0] ?? '';
+            for (const hm of beforeArrow.matchAll(hookCallRe)) {
+              compHooks.push({
+                line: lineNo,
+                name: hm[1]!,
+                inCtrl: blockStack.includes('ctrl'),
+              });
+            }
+            if (/\breturn\b/.test(beforeArrow)) {
+              compReturns.push(lineNo);
+            }
+          }
+
+          const tokens = cleaned.match(/=>|\bfunction\b|[{}]/g) ?? [];
+          for (const tok of tokens) {
+            if (tok === '=>' || tok === 'function') {
+              pendingKind = 'nested_fn';
+            } else if (tok === '{') {
+              blockStack.push(pendingKind);
+              pendingKind = 'ctrl';
+            } else if (tok === '}') {
+              blockStack.pop();
+              pendingKind = 'ctrl';
+              if (blockStack.length === 0) break;
+            }
+          }
+          if (blockStack.length === 0) break;
+          if (pendingKind === 'nested_fn' && !cleaned.trimEnd().endsWith('=>')) {
+            pendingKind = 'ctrl';
+          }
+        }
+
+        const earlyReturns = compReturns.length > 0 ? compReturns.slice(0, -1) : [];
+        const firstEarly = earlyReturns[0] ?? Number.POSITIVE_INFINITY;
+        for (const h of compHooks) {
+          if (h.line > firstEarly) {
+            violations.push(
+              `${path.relative(srcDir, filePath)}:${h.line} ${fnName} calls ${h.name}() after early return at L${firstEarly}`,
+            );
+          }
+          if (h.inCtrl) {
+            violations.push(
+              `${path.relative(srcDir, filePath)}:${h.line} ${fnName} calls ${h.name}() inside conditional/loop block`,
+            );
+          }
+        }
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
 });
+
+class MiniEvent {
+  type: string;
+  target: MiniNode;
+  currentTarget: MiniNode | null = null;
+  bubbles = true;
+  cancelable = true;
+  defaultPrevented = false;
+  timeStamp = Date.now();
+  _stopped = false;
+
+  constructor(type: string, target: MiniNode) {
+    this.type = type;
+    this.target = target;
+  }
+
+  preventDefault(): void {
+    this.defaultPrevented = true;
+  }
+
+  stopPropagation(): void {
+    this._stopped = true;
+  }
+}
+
+class MiniNode {
+  nodeType: number;
+  nodeName: string;
+  tagName: string;
+  ownerDocument: MiniDocument;
+  parentNode: MiniNode | MiniDocument | null = null;
+  childNodes: MiniNode[] = [];
+  attributes = new Map<string, string>();
+  listeners = new Map<string, Set<(ev: MiniEvent) => void>>();
+  style: Record<string, string> = {};
+  namespaceURI = 'http://www.w3.org/1999/xhtml';
+  private _text = '';
+
+  constructor(nodeType: number, tagName: string, doc: MiniDocument) {
+    this.nodeType = nodeType;
+    this.nodeName = tagName;
+    this.tagName = tagName;
+    this.ownerDocument = doc;
+  }
+
+  get firstChild(): MiniNode | null {
+    return this.childNodes[0] ?? null;
+  }
+
+  get nextSibling(): MiniNode | null {
+    if (this.parentNode === null || !('childNodes' in this.parentNode)) return null;
+    const idx = this.parentNode.childNodes.indexOf(this);
+    return idx >= 0 ? (this.parentNode.childNodes[idx + 1] ?? null) : null;
+  }
+
+  set textContent(value: string | null) {
+    this._text = String(value ?? '');
+    this.childNodes = [];
+  }
+
+  get textContent(): string {
+    if (this.nodeType === 3) return this._text;
+    return this.childNodes.map((child) => child.textContent).join('') + this._text;
+  }
+
+  set nodeValue(value: string | null) {
+    this._text = String(value ?? '');
+  }
+
+  get nodeValue(): string {
+    return this._text;
+  }
+
+  get isConnected(): boolean {
+    return true;
+  }
+
+  appendChild(child: MiniNode): MiniNode {
+    if (child.parentNode !== null && 'removeChild' in child.parentNode) {
+      child.parentNode.removeChild(child);
+    }
+    child.parentNode = this;
+    this.childNodes.push(child);
+    return child;
+  }
+
+  removeChild(child: MiniNode): MiniNode {
+    const idx = this.childNodes.indexOf(child);
+    if (idx >= 0) {
+      this.childNodes.splice(idx, 1);
+      child.parentNode = null;
+    }
+    return child;
+  }
+
+  insertBefore(child: MiniNode, ref: MiniNode | null): MiniNode {
+    if (ref === null) return this.appendChild(child);
+    if (child.parentNode !== null && 'removeChild' in child.parentNode) {
+      child.parentNode.removeChild(child);
+    }
+    const idx = this.childNodes.indexOf(ref);
+    child.parentNode = this;
+    if (idx >= 0) this.childNodes.splice(idx, 0, child);
+    else this.childNodes.push(child);
+    return child;
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, String(value));
+  }
+
+  setAttributeNS(_ns: string | null, name: string, value: string): void {
+    this.attributes.set(name, String(value));
+  }
+
+  removeAttribute(name: string): void {
+    this.attributes.delete(name);
+  }
+
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name) ?? null;
+  }
+
+  addEventListener(type: string, listener: (ev: MiniEvent) => void): void {
+    let set = this.listeners.get(type);
+    if (set === undefined) {
+      set = new Set();
+      this.listeners.set(type, set);
+    }
+    set.add(listener);
+  }
+
+  removeEventListener(type: string, listener: (ev: MiniEvent) => void): void {
+    this.listeners.get(type)?.delete(listener);
+  }
+
+  dispatchEvent(ev: MiniEvent): boolean {
+    let current: MiniNode | MiniDocument | null = this;
+    while (current !== null && !ev._stopped) {
+      if (current instanceof MiniNode) {
+        ev.currentTarget = current;
+      }
+      const set = current.listeners.get(ev.type);
+      if (set !== undefined) {
+        for (const fn of [...set]) {
+          fn(ev);
+        }
+      }
+      current = current instanceof MiniNode ? current.parentNode : null;
+    }
+    return !ev.defaultPrevented;
+  }
+
+  click(): void {
+    this.dispatchEvent(new MiniEvent('click', this));
+  }
+
+  focus(): void {}
+  blur(): void {}
+
+  queryAll(predicate: (node: MiniNode) => boolean, out: MiniNode[] = []): MiniNode[] {
+    if (this.nodeType === 1 && predicate(this)) {
+      out.push(this);
+    }
+    for (const child of this.childNodes) {
+      child.queryAll(predicate, out);
+    }
+    return out;
+  }
+}
+
+interface MiniDocument {
+  nodeType: 9;
+  documentElement: MiniNode;
+  body: MiniNode;
+  activeElement: MiniNode | null;
+  defaultView: unknown;
+  listeners: Map<string, Set<(ev: MiniEvent) => void>>;
+  createElement(tag: string): MiniNode;
+  createElementNS(ns: string, tag: string): MiniNode;
+  createTextNode(text: string): MiniNode;
+  createComment(text: string): MiniNode;
+  addEventListener(type: string, listener: (ev: MiniEvent) => void): void;
+  removeEventListener(type: string, listener: (ev: MiniEvent) => void): void;
+}
+
+async function withMinimalDom(
+  initialPath: string,
+  fn: (ctx: { doc: MiniDocument; container: MiniNode }) => Promise<void>,
+): Promise<void> {
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  const prevDocument = (globalThis as { document?: unknown }).document;
+  const prevActEnv = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: unknown })
+    .IS_REACT_ACT_ENVIRONMENT;
+  const prevLocalStorage = (globalThis as { localStorage?: unknown }).localStorage;
+  const prevHtmlElement = (globalThis as { HTMLElement?: unknown }).HTMLElement;
+  const prevCreateObjectUrl = URL.createObjectURL;
+  const prevRevokeObjectUrl = URL.revokeObjectURL;
+
+  const docListeners = new Map<string, Set<(ev: MiniEvent) => void>>();
+  const doc: MiniDocument = {
+    nodeType: 9,
+    documentElement: null as unknown as MiniNode,
+    body: null as unknown as MiniNode,
+    activeElement: null,
+    defaultView: null,
+    listeners: docListeners,
+    createElement(tag: string) {
+      return new MiniNode(1, tag.toUpperCase(), doc);
+    },
+    createElementNS(ns: string, tag: string) {
+      const node = new MiniNode(1, tag, doc);
+      node.namespaceURI = ns;
+      return node;
+    },
+    createTextNode(text: string) {
+      const node = new MiniNode(3, '#text', doc);
+      node.nodeValue = text;
+      return node;
+    },
+    createComment(text: string) {
+      const node = new MiniNode(8, '#comment', doc);
+      node.nodeValue = text;
+      return node;
+    },
+    addEventListener(type: string, listener: (ev: MiniEvent) => void) {
+      let set = docListeners.get(type);
+      if (set === undefined) {
+        set = new Set();
+        docListeners.set(type, set);
+      }
+      set.add(listener);
+    },
+    removeEventListener(type: string, listener: (ev: MiniEvent) => void) {
+      docListeners.get(type)?.delete(listener);
+    },
+  };
+
+  const htmlEl = new MiniNode(1, 'HTML', doc);
+  htmlEl.parentNode = doc;
+  const bodyEl = new MiniNode(1, 'BODY', doc);
+  htmlEl.appendChild(bodyEl);
+  doc.documentElement = htmlEl;
+  doc.body = bodyEl;
+
+  const loc = {
+    pathname: initialPath,
+    search: '',
+    hash: '',
+    origin: 'https://quietmonument.app',
+    href: `https://quietmonument.app${initialPath}`,
+  };
+  const win = {
+    document: doc,
+    navigator: { userAgent: 'node' },
+    location: loc,
+    history: {
+      pushState(_state: unknown, _title: string, url?: string | URL | null) {
+        if (url !== undefined && url !== null) {
+          const parsed = new URL(String(url), loc.origin);
+          loc.pathname = parsed.pathname;
+          loc.search = parsed.search;
+          loc.hash = parsed.hash;
+          loc.href = parsed.href;
+        }
+      },
+      replaceState(_state: unknown, _title: string, url?: string | URL | null) {
+        if (url !== undefined && url !== null) {
+          const parsed = new URL(String(url), loc.origin);
+          loc.pathname = parsed.pathname;
+          loc.search = parsed.search;
+          loc.hash = parsed.hash;
+          loc.href = parsed.href;
+        }
+      },
+    },
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() {
+      return true;
+    },
+    matchMedia: () => ({
+      matches: false,
+      addEventListener() {},
+      removeEventListener() {},
+    }),
+    HTMLIFrameElement: class {},
+    HTMLElement: MiniNode,
+  };
+  doc.defaultView = win;
+
+  const memStore = new Map<string, string>();
+  const memoryStorage = {
+    getItem: (key: string) => memStore.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      memStore.set(key, value);
+    },
+    removeItem: (key: string) => {
+      memStore.delete(key);
+    },
+  };
+
+  let blobCounter = 0;
+  URL.createObjectURL = () => `blob:test-${++blobCounter}`;
+  URL.revokeObjectURL = () => {};
+
+  Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', {
+    configurable: true,
+    value: true,
+  });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: win });
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
+  Object.defineProperty(globalThis, 'HTMLElement', { configurable: true, value: MiniNode });
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: memoryStorage,
+  });
+
+  const container = doc.createElement('div');
+  doc.body.appendChild(container);
+
+  try {
+    await fn({ doc, container });
+  } finally {
+    URL.createObjectURL = prevCreateObjectUrl;
+    URL.revokeObjectURL = prevRevokeObjectUrl;
+    Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', {
+      configurable: true,
+      value: prevActEnv,
+    });
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: prevWindow });
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: prevDocument });
+    Object.defineProperty(globalThis, 'HTMLElement', {
+      configurable: true,
+      value: prevHtmlElement,
+    });
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: prevLocalStorage,
+    });
+  }
+}

@@ -1153,6 +1153,138 @@ export function KeeperWorkspace() {
     };
   }, [photoPreviewUrls]);
 
+  const liveMobilePreview = useMemo(() => {
+    if (activeDraft === null) {
+      return null;
+    }
+    const birthDisplay = activeDraft.birthDateDisplay.trim();
+    const deathDisplay = activeDraft.deathDateDisplay.trim();
+    const manifest: RelicManifest = {
+      schema_version: '1.0',
+      relic_meta: {
+        edition: activeDraft.sealedMeta?.edition ?? 1,
+        created_at_iso: activeDraft.updatedAtIso,
+        language: activeDraft.language,
+      },
+      core: {
+        full_name:
+          activeDraft.fullName.trim().length > 0
+            ? activeDraft.fullName.trim()
+            : 'Untitled monument',
+        birth_date_display: birthDisplay.length > 0 ? birthDisplay : 'Born',
+        death_date_display: deathDisplay.length > 0 ? deathDisplay : 'Passed',
+        ...(activeDraft.enableCalendarReminder && activeDraft.birthMmdd.trim().length > 0
+          ? { birth_mmdd: activeDraft.birthMmdd.trim() }
+          : {}),
+        ...(activeDraft.enableCalendarReminder && activeDraft.deathMmdd.trim().length > 0
+          ? { death_mmdd: activeDraft.deathMmdd.trim() }
+          : {}),
+        ...(activeDraft.note.trim().length > 0 ? { note: activeDraft.note.trim() } : {}),
+        portrait: {
+          original_path: activeDraft.portrait?.path ?? 'media/portrait_placeholder',
+          mime: activeDraft.portrait?.mime ?? 'image/jpeg',
+          sha256: '0'.repeat(64),
+        },
+        ...(activeDraft.voice !== null
+          ? {
+              voice: {
+                original_path: activeDraft.voice.path,
+                duration_sec: activeDraft.voice.durationSec,
+                ...(activeDraft.voice.transcript.trim().length > 0
+                  ? { transcript: activeDraft.voice.transcript.trim() }
+                  : {}),
+                mime: activeDraft.voice.mime,
+                sha256: '0'.repeat(64),
+              },
+            }
+          : {}),
+      },
+      ...(activeDraft.stories.length > 0
+        ? {
+            stories: activeDraft.stories.map((s) => ({
+              id: s.id,
+              period_display: s.period_display.trim() || 'Chapter',
+              title: s.title.trim() || 'Untitled story',
+              text: s.text.trim(),
+            })),
+          }
+        : {}),
+      ...(activeDraft.photos.length > 0
+        ? {
+            photos: activeDraft.photos.map((p) => ({
+              id: p.id,
+              date_display: p.date_display.trim(),
+              people: p.people.trim(),
+              story: p.story.trim(),
+              original_path: p.path,
+              mime: p.mime,
+              sha256: '0'.repeat(64),
+            })),
+          }
+        : {}),
+      ...(activeDraft.links.length > 0
+        ? {
+            links: activeDraft.links.map((l) => ({
+              id: l.id,
+              label: l.label.trim() || l.url.trim() || 'Link',
+              url: l.url.trim(),
+            })),
+          }
+        : {}),
+      extensions_v2: { inner_circle: [], time_capsules: [] },
+    };
+
+    const mediaUrls: Record<string, string> = {
+      ...photoPreviewUrls,
+      ...(activeDraft.portrait !== null && portraitPreviewUrl !== null
+        ? { [activeDraft.portrait.path]: portraitPreviewUrl }
+        : {}),
+      ...(activeDraft.voice !== null && voicePreviewUrl !== null
+        ? { [activeDraft.voice.path]: voicePreviewUrl }
+        : {}),
+    };
+
+    const archiveNumber = activeDraft.sealedMeta
+      ? String(activeDraft.sealedMeta.relicId).padStart(3, '0')
+      : 'DRAFT';
+
+    return {
+      manifest,
+      mediaUrls,
+      deed: {
+        archiveNumber,
+        keeperDisplay: 'Family Keeper (Preview)',
+        statusLabel: activeDraft.sealedMeta ? 'Sealed Preview' : 'Local Draft Preview',
+        dualArchivingLabel: 'Preview before permanent sealing',
+        primaryUri: activeDraft.sealedMeta?.primaryUri ?? 'Pending permanent archiving',
+        mirrorUri: activeDraft.sealedMeta?.mirrorUri ?? '',
+        contentHash: activeDraft.sealedMeta?.contentHash ?? (`0x${'0'.repeat(64)}` as const),
+        registryRelicId: activeDraft.sealedMeta
+          ? String(activeDraft.sealedMeta.relicId)
+          : 'Draft',
+        networkLabel: registry.networkLabel,
+        ...(registry.registryAddress !== null
+          ? {
+              registryAddress: registry.registryAddress,
+              registryExplorerUrl: buildAddressExplorerUrl(
+                registry.registryAddress,
+                networkConfig.explorerBaseUrl,
+              ),
+            }
+          : {}),
+      },
+      relicId: `live-preview-${activeDraft.id}`,
+    };
+  }, [
+    activeDraft,
+    networkConfig.explorerBaseUrl,
+    photoPreviewUrls,
+    portraitPreviewUrl,
+    registry.networkLabel,
+    registry.registryAddress,
+    voicePreviewUrl,
+  ]);
+
   const handleNewMonument = async () => {
     setDraftMenuOpen(false);
     setMobileShelfOpen(false);
@@ -1574,138 +1706,6 @@ export function KeeperWorkspace() {
   ];
 
   const mobileSectionTabs = buildMobileSectionTabs(activeDraft);
-
-  const liveMobilePreview = useMemo(() => {
-    if (activeDraft === null) {
-      return null;
-    }
-    const birthDisplay = activeDraft.birthDateDisplay.trim();
-    const deathDisplay = activeDraft.deathDateDisplay.trim();
-    const manifest: RelicManifest = {
-      schema_version: '1.0',
-      relic_meta: {
-        edition: activeDraft.sealedMeta?.edition ?? 1,
-        created_at_iso: activeDraft.updatedAtIso,
-        language: activeDraft.language,
-      },
-      core: {
-        full_name:
-          activeDraft.fullName.trim().length > 0
-            ? activeDraft.fullName.trim()
-            : 'Untitled monument',
-        birth_date_display: birthDisplay.length > 0 ? birthDisplay : 'Born',
-        death_date_display: deathDisplay.length > 0 ? deathDisplay : 'Passed',
-        ...(activeDraft.enableCalendarReminder && activeDraft.birthMmdd.trim().length > 0
-          ? { birth_mmdd: activeDraft.birthMmdd.trim() }
-          : {}),
-        ...(activeDraft.enableCalendarReminder && activeDraft.deathMmdd.trim().length > 0
-          ? { death_mmdd: activeDraft.deathMmdd.trim() }
-          : {}),
-        ...(activeDraft.note.trim().length > 0 ? { note: activeDraft.note.trim() } : {}),
-        portrait: {
-          original_path: activeDraft.portrait?.path ?? 'media/portrait_placeholder',
-          mime: activeDraft.portrait?.mime ?? 'image/jpeg',
-          sha256: '0'.repeat(64),
-        },
-        ...(activeDraft.voice !== null
-          ? {
-              voice: {
-                original_path: activeDraft.voice.path,
-                duration_sec: activeDraft.voice.durationSec,
-                ...(activeDraft.voice.transcript.trim().length > 0
-                  ? { transcript: activeDraft.voice.transcript.trim() }
-                  : {}),
-                mime: activeDraft.voice.mime,
-                sha256: '0'.repeat(64),
-              },
-            }
-          : {}),
-      },
-      ...(activeDraft.stories.length > 0
-        ? {
-            stories: activeDraft.stories.map((s) => ({
-              id: s.id,
-              period_display: s.period_display.trim() || 'Chapter',
-              title: s.title.trim() || 'Untitled story',
-              text: s.text.trim(),
-            })),
-          }
-        : {}),
-      ...(activeDraft.photos.length > 0
-        ? {
-            photos: activeDraft.photos.map((p) => ({
-              id: p.id,
-              date_display: p.date_display.trim(),
-              people: p.people.trim(),
-              story: p.story.trim(),
-              original_path: p.path,
-              mime: p.mime,
-              sha256: '0'.repeat(64),
-            })),
-          }
-        : {}),
-      ...(activeDraft.links.length > 0
-        ? {
-            links: activeDraft.links.map((l) => ({
-              id: l.id,
-              label: l.label.trim() || l.url.trim() || 'Link',
-              url: l.url.trim(),
-            })),
-          }
-        : {}),
-      extensions_v2: { inner_circle: [], time_capsules: [] },
-    };
-
-    const mediaUrls: Record<string, string> = {
-      ...photoPreviewUrls,
-      ...(activeDraft.portrait !== null && portraitPreviewUrl !== null
-        ? { [activeDraft.portrait.path]: portraitPreviewUrl }
-        : {}),
-      ...(activeDraft.voice !== null && voicePreviewUrl !== null
-        ? { [activeDraft.voice.path]: voicePreviewUrl }
-        : {}),
-    };
-
-    const archiveNumber = activeDraft.sealedMeta
-      ? String(activeDraft.sealedMeta.relicId).padStart(3, '0')
-      : 'DRAFT';
-
-    return {
-      manifest,
-      mediaUrls,
-      deed: {
-        archiveNumber,
-        keeperDisplay: 'Family Keeper (Preview)',
-        statusLabel: activeDraft.sealedMeta ? 'Sealed Preview' : 'Local Draft Preview',
-        dualArchivingLabel: 'Preview before permanent sealing',
-        primaryUri: activeDraft.sealedMeta?.primaryUri ?? 'Pending permanent archiving',
-        mirrorUri: activeDraft.sealedMeta?.mirrorUri ?? '',
-        contentHash: activeDraft.sealedMeta?.contentHash ?? (`0x${'0'.repeat(64)}` as const),
-        registryRelicId: activeDraft.sealedMeta
-          ? String(activeDraft.sealedMeta.relicId)
-          : 'Draft',
-        networkLabel: registry.networkLabel,
-        ...(registry.registryAddress !== null
-          ? {
-              registryAddress: registry.registryAddress,
-              registryExplorerUrl: buildAddressExplorerUrl(
-                registry.registryAddress,
-                networkConfig.explorerBaseUrl,
-              ),
-            }
-          : {}),
-      },
-      relicId: `live-preview-${activeDraft.id}`,
-    };
-  }, [
-    activeDraft,
-    networkConfig.explorerBaseUrl,
-    photoPreviewUrls,
-    portraitPreviewUrl,
-    registry.networkLabel,
-    registry.registryAddress,
-    voicePreviewUrl,
-  ]);
 
   const isEditingLocalDraft =
     activeDraft !== null &&

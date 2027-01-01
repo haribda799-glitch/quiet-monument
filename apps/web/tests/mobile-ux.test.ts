@@ -687,8 +687,8 @@ describe('@quiet-monument/web Mobile UX Redesign (M1-M11)', () => {
     }
   });
 
-  it('preserves natural portrait proportions in MonumentView without object-cover cropping', () => {
-    // 1. Full-page monument with real portrait uses proportional w-fit mat + w-auto h-auto object-contain
+  it('preserves natural portrait proportions and balances desktop diptych gap in MonumentView', () => {
+    // 1. Full-page monument uses content-hugging desktop diptych + proportional w-fit mat + object-contain
     const fullPageHtml = renderToStaticMarkup(
       createElement(MonumentView, {
         manifest: EXAMPLE_RELIC_MANIFEST,
@@ -698,6 +698,12 @@ describe('@quiet-monument/web Mobile UX Redesign (M1-M11)', () => {
         onReturnToWorkspace: () => {},
       }),
     );
+    expect(fullPageHtml).toContain(
+      'grid-cols-1 md:grid-cols-[auto_minmax(0,440px)] lg:grid-cols-[auto_minmax(0,480px)] items-center md:justify-center gap-3 sm:gap-gutter-xl md:gap-12 lg:gap-14',
+    );
+    expect(fullPageHtml).not.toContain('md:grid-cols-12');
+    expect(fullPageHtml).not.toContain('md:col-span-6');
+    expect(fullPageHtml).toContain('w-full md:w-fit');
     expect(fullPageHtml).toContain('inline-block w-fit max-w-full bg-white');
     expect(fullPageHtml).toContain('max-w-[220px] sm:max-w-[360px] lg:max-w-[400px]');
     expect(fullPageHtml).toContain(
@@ -706,7 +712,7 @@ describe('@quiet-monument/web Mobile UX Redesign (M1-M11)', () => {
     expect(fullPageHtml).not.toContain('object-cover');
     expect(fullPageHtml).not.toContain('aspect-[4/5]');
 
-    // 2. Embedded sheet preview applies sheet-friendly max-h-[36dvh] with proportional non-cropping sizing
+    // 2. Embedded sheet preview stays single-column with sheet-friendly max-h-[36dvh]
     const sheetHtml = renderToStaticMarkup(
       createElement(MonumentView, {
         embeddedInSheet: true,
@@ -716,10 +722,12 @@ describe('@quiet-monument/web Mobile UX Redesign (M1-M11)', () => {
         relicId: 'portrait-sheet-1',
       }),
     );
+    expect(sheetHtml).toContain('w-full grid grid-cols-1 items-center gap-3 sm:gap-gutter-xl');
+    expect(sheetHtml).not.toContain('md:grid-cols-[auto');
     expect(sheetHtml).toContain('block w-auto h-auto max-w-full max-h-[36dvh] object-contain');
     expect(sheetHtml).not.toContain('object-cover');
 
-    // 3. Empty draft without portrait retains clean 4:5 placeholder frame
+    // 3. Empty draft without portrait retains explicit desktop placeholder width + 4:5 aspect frame
     const emptyPortraitHtml = renderToStaticMarkup(
       createElement(MonumentView, {
         manifest: EXAMPLE_RELIC_MANIFEST,
@@ -728,6 +736,7 @@ describe('@quiet-monument/web Mobile UX Redesign (M1-M11)', () => {
         relicId: 'portrait-empty-1',
       }),
     );
+    expect(emptyPortraitHtml).toContain('w-full md:w-[260px] lg:w-[300px] bg-white');
     expect(emptyPortraitHtml).toContain('aspect-[4/5]');
     expect(emptyPortraitHtml).toContain('Portrait appears here');
     expect(emptyPortraitHtml).not.toContain('<img');

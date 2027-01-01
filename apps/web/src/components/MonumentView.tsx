@@ -100,6 +100,9 @@ export function MonumentView({
   const portraitImgMaxHClass = embeddedInSheet
     ? 'max-h-[36dvh]'
     : 'max-h-[34dvh] sm:max-h-[54dvh] lg:max-h-[60dvh]';
+  const spreadGridClass = embeddedInSheet
+    ? 'w-full grid grid-cols-1 items-center gap-3 sm:gap-gutter-xl'
+    : 'w-full grid grid-cols-1 md:grid-cols-[auto_minmax(0,440px)] lg:grid-cols-[auto_minmax(0,480px)] items-center md:justify-center gap-3 sm:gap-gutter-xl md:gap-12 lg:gap-14';
 
   const openDrawerTab = (tabId: DrawerTabId) => {
     setActiveTab(tabId);
@@ -132,12 +135,24 @@ export function MonumentView({
         <div className="h-1 shrink-0" aria-hidden="true" />
       )}
 
-      {/* Clean asymmetrical 2-column spread (desktop) / single-viewport stack (mobile) */}
-      <main className="relative z-10 w-full max-w-5xl mx-auto my-auto min-h-0 flex items-center">
-        <div className="w-full grid grid-cols-1 md:grid-cols-12 items-center gap-3 sm:gap-gutter-xl md:gap-gutter-2xl">
-          {/* LEFT COLUMN: Proportional archival portrait mat + ARCHIVE NO. XXX */}
-          <figure className="md:col-span-6 flex flex-col items-center md:items-start min-w-0 w-full">
-            <div className="w-full max-w-[220px] sm:max-w-[360px] lg:max-w-[400px] flex flex-col items-center md:items-start">
+      {/* Centered content-hugging 2-column diptych (desktop) / single-viewport stack (mobile) */}
+      <main className="relative z-10 w-full max-w-5xl mx-auto my-auto min-h-0 flex items-center justify-center">
+        <div className={spreadGridClass}>
+          {/* LEFT COLUMN: Content-hugging archival portrait mat + ARCHIVE NO. XXX */}
+          <figure
+            className={
+              embeddedInSheet
+                ? 'flex flex-col items-center min-w-0 w-full'
+                : 'flex flex-col items-center md:items-start min-w-0 w-full md:w-fit'
+            }
+          >
+            <div
+              className={
+                embeddedInSheet
+                  ? 'w-full max-w-[220px] sm:max-w-[360px] lg:max-w-[400px] flex flex-col items-center'
+                  : 'w-full md:w-fit max-w-[220px] sm:max-w-[360px] lg:max-w-[400px] flex flex-col items-center md:items-start'
+              }
+            >
               {portraitSrc !== undefined ? (
                 <div className="inline-block w-fit max-w-full bg-white p-2.5 sm:p-3.5 border border-light-outline sunlit-print-shadow rounded-sm">
                   <img
@@ -147,7 +162,13 @@ export function MonumentView({
                   />
                 </div>
               ) : (
-                <div className="w-full bg-white p-2.5 sm:p-3.5 border border-light-outline sunlit-print-shadow rounded-sm">
+                <div
+                  className={
+                    embeddedInSheet
+                      ? 'w-full bg-white p-2.5 sm:p-3.5 border border-light-outline sunlit-print-shadow rounded-sm'
+                      : 'w-full md:w-[260px] lg:w-[300px] bg-white p-2.5 sm:p-3.5 border border-light-outline sunlit-print-shadow rounded-sm'
+                  }
+                >
                   <div className="w-full aspect-[4/5] rounded-[2px] bg-cotton-inset flex items-center justify-center px-3 text-center font-body text-[0.8125rem] text-light-on-surface-variant">
                     Portrait appears here
                   </div>
@@ -160,7 +181,13 @@ export function MonumentView({
           </figure>
 
           {/* RIGHT COLUMN: Editorial dates, name, note, discreet voice bar, Hold to Remember */}
-          <section className="md:col-span-6 flex flex-col items-center md:items-start text-center md:text-left min-w-0 w-full">
+          <section
+            className={
+              embeddedInSheet
+                ? 'flex flex-col items-center text-center min-w-0 w-full'
+                : 'flex flex-col items-center md:items-start text-center md:text-left min-w-0 w-full'
+            }
+          >
             <p className="font-label text-label-sm uppercase text-light-on-surface-variant tabular-nums mb-1 sm:mb-gutter-md max-w-full break-words">
               {manifest.core.birth_date_display} — {manifest.core.death_date_display}
             </p>

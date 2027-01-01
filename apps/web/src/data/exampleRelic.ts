@@ -25,7 +25,7 @@ function encodeSvgDataUrl(svg: string): string {
  * Ensures crisp offline rendering without relying on external CDN image hosts.
  */
 const EXAMPLE_PORTRAIT_SVG = encodeSvgDataUrl(`
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 600" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="600" viewBox="0 0 480 600" fill="none">
   <defs>
     <linearGradient id="filmBg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#E8DFCF"/>

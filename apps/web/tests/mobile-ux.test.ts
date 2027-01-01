@@ -687,6 +687,52 @@ describe('@quiet-monument/web Mobile UX Redesign (M1-M11)', () => {
     }
   });
 
+  it('preserves natural portrait proportions in MonumentView without object-cover cropping', () => {
+    // 1. Full-page monument with real portrait uses proportional w-fit mat + w-auto h-auto object-contain
+    const fullPageHtml = renderToStaticMarkup(
+      createElement(MonumentView, {
+        manifest: EXAMPLE_RELIC_MANIFEST,
+        mediaUrls: EXAMPLE_MEDIA_URLS,
+        deed: EXAMPLE_OWNERSHIP_DEED,
+        relicId: 'portrait-proportional-1',
+        onReturnToWorkspace: () => {},
+      }),
+    );
+    expect(fullPageHtml).toContain('inline-block w-fit max-w-full bg-white');
+    expect(fullPageHtml).toContain('max-w-[220px] sm:max-w-[360px] lg:max-w-[400px]');
+    expect(fullPageHtml).toContain(
+      'block w-auto h-auto max-w-full max-h-[34dvh] sm:max-h-[54dvh] lg:max-h-[60dvh] object-contain',
+    );
+    expect(fullPageHtml).not.toContain('object-cover');
+    expect(fullPageHtml).not.toContain('aspect-[4/5]');
+
+    // 2. Embedded sheet preview applies sheet-friendly max-h-[36dvh] with proportional non-cropping sizing
+    const sheetHtml = renderToStaticMarkup(
+      createElement(MonumentView, {
+        embeddedInSheet: true,
+        manifest: EXAMPLE_RELIC_MANIFEST,
+        mediaUrls: EXAMPLE_MEDIA_URLS,
+        deed: EXAMPLE_OWNERSHIP_DEED,
+        relicId: 'portrait-sheet-1',
+      }),
+    );
+    expect(sheetHtml).toContain('block w-auto h-auto max-w-full max-h-[36dvh] object-contain');
+    expect(sheetHtml).not.toContain('object-cover');
+
+    // 3. Empty draft without portrait retains clean 4:5 placeholder frame
+    const emptyPortraitHtml = renderToStaticMarkup(
+      createElement(MonumentView, {
+        manifest: EXAMPLE_RELIC_MANIFEST,
+        mediaUrls: {},
+        deed: EXAMPLE_OWNERSHIP_DEED,
+        relicId: 'portrait-empty-1',
+      }),
+    );
+    expect(emptyPortraitHtml).toContain('aspect-[4/5]');
+    expect(emptyPortraitHtml).toContain('Portrait appears here');
+    expect(emptyPortraitHtml).not.toContain('<img');
+  });
+
   it('enforces Rules of Hooks across all components and custom hooks in apps/web/src', () => {
     const srcDir = path.resolve(
       path.dirname(fileURLToPath(import.meta.url)),

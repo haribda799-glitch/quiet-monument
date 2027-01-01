@@ -97,16 +97,9 @@ export function MonumentView({
   const visibleTabs = getVisibleDrawerTabs(manifest);
 
   const hasWorkspaceBackBar = onReturnToWorkspace !== undefined && !embeddedInSheet;
-  const portraitOuterMaxHClass = embeddedInSheet
-    ? ''
-    : hasWorkspaceBackBar
-      ? 'max-h-[32dvh] sm:max-h-[40dvh] md:max-h-[60dvh]'
-      : 'max-h-[34dvh] sm:max-h-[42dvh] md:max-h-[68dvh]';
-  const portraitInnerMaxHClass = embeddedInSheet
-    ? ''
-    : hasWorkspaceBackBar
-      ? 'max-h-[calc(32dvh-18px)] sm:max-h-[calc(40dvh-18px)] md:max-h-[calc(60dvh-34px)]'
-      : 'max-h-[calc(34dvh-18px)] sm:max-h-[calc(42dvh-18px)] md:max-h-[calc(68dvh-34px)]';
+  const portraitImgMaxHClass = embeddedInSheet
+    ? 'max-h-[36dvh]'
+    : 'max-h-[34dvh] sm:max-h-[54dvh] lg:max-h-[60dvh]';
 
   const openDrawerTab = (tabId: DrawerTabId) => {
     setActiveTab(tabId);
@@ -142,30 +135,28 @@ export function MonumentView({
       {/* Clean asymmetrical 2-column spread (desktop) / single-viewport stack (mobile) */}
       <main className="relative z-10 w-full max-w-5xl mx-auto my-auto min-h-0 flex items-center">
         <div className="w-full grid grid-cols-1 md:grid-cols-12 items-center gap-3 sm:gap-gutter-xl md:gap-gutter-2xl">
-          {/* LEFT COLUMN: 4:5 portrait in cotton museum mat + ARCHIVE NO. XXX */}
-          <figure className="md:col-span-6 flex flex-col items-center md:items-start">
-            <div
-              className={`w-full max-w-[180px] sm:max-w-[280px] md:max-w-[380px] lg:max-w-md ${portraitOuterMaxHClass} bg-cotton p-gutter-sm sm:p-gutter-md border border-light-outline sunlit-print-shadow rounded-sm`}
-            >
-              <div
-                className={`w-full aspect-[4/5] ${portraitInnerMaxHClass} overflow-hidden rounded-sm bg-cotton-inset`}
-              >
-                {portraitSrc !== undefined ? (
+          {/* LEFT COLUMN: Proportional archival portrait mat + ARCHIVE NO. XXX */}
+          <figure className="md:col-span-6 flex flex-col items-center md:items-start min-w-0 w-full">
+            <div className="w-full max-w-[220px] sm:max-w-[360px] lg:max-w-[400px] flex flex-col items-center md:items-start">
+              {portraitSrc !== undefined ? (
+                <div className="inline-block w-fit max-w-full bg-white p-2.5 sm:p-3.5 border border-light-outline sunlit-print-shadow rounded-sm">
                   <img
                     src={portraitSrc}
                     alt={`Portrait of ${manifest.core.full_name}`}
-                    className="w-full h-full object-cover object-top"
+                    className={`block w-auto h-auto max-w-full ${portraitImgMaxHClass} object-contain rounded-[2px]`}
                   />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center px-3 text-center font-body text-[0.8125rem] text-light-on-surface-variant">
+                </div>
+              ) : (
+                <div className="w-full bg-white p-2.5 sm:p-3.5 border border-light-outline sunlit-print-shadow rounded-sm">
+                  <div className="w-full aspect-[4/5] rounded-[2px] bg-cotton-inset flex items-center justify-center px-3 text-center font-body text-[0.8125rem] text-light-on-surface-variant">
                     Portrait appears here
                   </div>
-                )}
-              </div>
+                </div>
+              )}
+              <figcaption className="font-label text-label-sm uppercase text-light-on-surface-variant tabular-nums mt-gutter-sm sm:mt-gutter-md">
+                ARCHIVE NO. {deed.archiveNumber}
+              </figcaption>
             </div>
-            <figcaption className="font-label text-label-sm uppercase text-light-on-surface-variant tabular-nums mt-gutter-sm sm:mt-gutter-md">
-              ARCHIVE NO. {deed.archiveNumber}
-            </figcaption>
           </figure>
 
           {/* RIGHT COLUMN: Editorial dates, name, note, discreet voice bar, Hold to Remember */}

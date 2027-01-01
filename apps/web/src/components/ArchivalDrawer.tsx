@@ -4,6 +4,16 @@ import { buildArweaveGatewayUrl, getActiveNetworkConfig } from '../config/networ
 import type { OwnershipDeedMetadata } from '../data/exampleRelic.js';
 import { downloadRemembranceIcs, hasRemembranceDates } from '../services/calendarIcs.js';
 import { getVisibleDrawerTabs, type DrawerTabId } from '../services/drawerTabs.js';
+import { ShareFamilyPassAction } from './ShareFamilyPassAction.js';
+
+function isIllustrativeExampleUrl(rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    return host.endsWith('.example') || host === 'example.com' || host === 'example.org';
+  } catch {
+    return false;
+  }
+}
 
 export interface ArchivalDrawerProps {
   open: boolean;
@@ -14,6 +24,7 @@ export interface ArchivalDrawerProps {
   mediaUrls: Record<string, string>;
   deed: OwnershipDeedMetadata;
   relicId: string;
+  familyPassUrl?: string;
   onDownloadEncryptedArchive?: () => void;
 }
 
@@ -30,6 +41,7 @@ export function ArchivalDrawer({
   mediaUrls,
   deed,
   relicId,
+  familyPassUrl,
   onDownloadEncryptedArchive,
 }: ArchivalDrawerProps) {
   const [techOpen, setTechOpen] = useState(false);
@@ -175,7 +187,7 @@ export function ArchivalDrawer({
                       <img
                         src={photoUrl}
                         alt={photo.people.trim().length > 0 ? photo.people : photo.date_display}
-                        className="w-full aspect-video object-cover rounded-sm border border-light-outline bg-cotton-inset"
+                        className="w-full aspect-[3/2] object-cover object-[50%_25%] rounded-sm border border-light-outline shadow-[0_2px_10px_rgba(30,29,27,0.05)] bg-cotton-inset"
                       />
                     )}
                     <figcaption className="flex flex-col gap-gutter-xs">
@@ -204,22 +216,45 @@ export function ArchivalDrawer({
                 FAMILY ARCHIVE CONNECTIONS
               </p>
               <div className="border-t border-light-outline pt-gutter-md flex flex-col gap-gutter-md">
-                {manifest.links.map((link) => (
-                  <a
-                    key={link.id}
-                    href={link.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex flex-col gap-gutter-xs font-headline editorial-prose text-light-on-surface hover:text-light-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm"
-                  >
-                    <span className="underline underline-offset-4 decoration-hairline">
-                      {link.label}
-                    </span>
-                    <span className="font-label text-label-sm text-light-on-surface-variant break-all">
-                      {link.url}
-                    </span>
-                  </a>
-                ))}
+                {manifest.links.map((link) => {
+                  const isDemo = isIllustrativeExampleUrl(link.url);
+                  if (isDemo) {
+                    return (
+                      <div
+                        key={link.id}
+                        className="flex flex-col gap-gutter-xs rounded-sm border border-archival-rule bg-cotton/70 px-3.5 py-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-headline editorial-prose text-light-on-surface">
+                            {link.label}
+                          </span>
+                          <span className="font-label text-[11px] uppercase tracking-[0.08em] text-light-on-surface-variant border border-archival-rule rounded-full px-2.5 py-0.5 bg-archival-sheet">
+                            Illustrative example
+                          </span>
+                        </div>
+                        <span className="font-label text-label-sm text-light-on-surface-variant break-all">
+                          {link.url}
+                        </span>
+                      </div>
+                    );
+                  }
+                  return (
+                    <a
+                      key={link.id}
+                      href={link.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex flex-col gap-gutter-xs font-headline editorial-prose text-light-on-surface hover:text-light-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-sm"
+                    >
+                      <span className="underline underline-offset-4 decoration-hairline">
+                        {link.label}
+                      </span>
+                      <span className="font-label text-label-sm text-light-on-surface-variant break-all">
+                        {link.url}
+                      </span>
+                    </a>
+                  );
+                })}
               </div>
             </section>
           )}
@@ -253,6 +288,19 @@ export function ArchivalDrawer({
                   REPLICATION: {deed.dualArchivingLabel.toUpperCase()}
                 </span>
               </div>
+
+              {familyPassUrl !== undefined && (
+                <div className="border-t border-light-outline pt-gutter-md flex flex-col gap-gutter-xs">
+                  <p className="font-label text-label-sm uppercase text-light-on-surface-variant">
+                    SHARE WITH FAMILY
+                  </p>
+                  <ShareFamilyPassAction
+                    fullName={manifest.core.full_name}
+                    familyPassUrl={familyPassUrl}
+                    variant="quiet"
+                  />
+                </div>
+              )}
 
               {/* Collapsed-by-default technical verification section (explicitly permitted by policy) */}
               <div className="border-t border-light-outline pt-gutter-md mt-gutter-sm">

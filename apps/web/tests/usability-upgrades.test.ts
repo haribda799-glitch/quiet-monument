@@ -8,6 +8,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { ArchivalDrawer } from '../src/components/ArchivalDrawer.js';
+import { MonumentView } from '../src/components/MonumentView.js';
 import {
   RecoveryKeyQrScanner,
   ScanQrButton,
@@ -17,6 +18,7 @@ import {
 } from '../src/components/RecoveryKeyQrScanner.js';
 import { RelicRouteView, unlockRelicFromInput } from '../src/components/RelicRouteView.js';
 import { FamilyPassKeyContinuitySection } from '../src/components/SealingDesk.js';
+import { ShareFamilyPassAction } from '../src/components/ShareFamilyPassAction.js';
 import {
   EXAMPLE_MEDIA_URLS,
   EXAMPLE_OWNERSHIP_DEED,
@@ -40,6 +42,12 @@ import {
   buildQrMatrix,
   formatRecoveryKeyGroups,
 } from '../src/services/passportFormat.js';
+import {
+  buildFamilyPassShareUrls,
+  shareFamilyPass,
+  stripKeyFragmentFromUrl,
+  type SharePayload,
+} from '../src/services/shareFamilyPass.js';
 
 function rasterizeQrMatrixToRgba(
   matrix: { size: number; rows: boolean[][] },
@@ -491,5 +499,221 @@ describe('@quiet-monument/web Independent .ics Dates, Smart #k= Extraction & Loc
       extractedFromUrl: true,
       relicId: '9',
     });
+  });
+
+  it('shares Family Pass via Web Share API, handles AbortError, falls back to clipboard on desktop, and strips #k= for split-channel sharing', async () => {
+    const { base58 } = generateDek();
+    const { fullUrl, linkWithoutKey } = buildFamilyPassShareUrls({
+      relicId: 7,
+      dekBase58: base58,
+      baseOriginUrl: 'https://haribda799-glitch.github.io/quiet-monument',
+    });
+    expect(fullUrl).toBe(
+      `https://haribda799-glitch.github.io/quiet-monument/r/7#k=${base58}`,
+    );
+    expect(linkWithoutKey).toBe('https://haribda799-glitch.github.io/quiet-monument/r/7');
+    expect(stripKeyFragmentFromUrl(fullUrl)).toBe(linkWithoutKey);
+
+    // 1. Mobile / Web Share API available -> calls navigator.share with title, text, and full URL
+    const shareCalls: SharePayload[] = [];
+    const clipboardCalls: string[] = [];
+    const shareOk = await shareFamilyPass({
+      fullName: 'Arthur Mercer',
+      fullUrl,
+      includeKey: true,
+      navigator: {
+        share: async (payload) => {
+          shareCalls.push(payload);
+        },
+        clipboard: {
+          writeText: async (text) => {
+            clipboardCalls.push(text);
+          },
+        },
+      },
+    });
+    expect(shareOk).toEqual({ outcome: 'shared', sharedUrl: fullUrl });
+    expect(shareCalls).toEqual([
+      {
+        title: 'Arthur Mercer — Quiet Monument',
+        text: 'Private family memorial for Arthur Mercer',
+        url: fullUrl,
+      },
+    ]);
+    expect(clipboardCalls).toHaveLength(0);
+
+    // 2. User cancels native share sheet (AbortError) -> silently returns 'cancelled' without clipboard fallback
+    const abortErr = Object.assign(new Error('Share canceled'), { name: 'AbortError' });
+    const cancelled = await shareFamilyPass({
+      fullName: 'Arthur Mercer',
+      fullUrl,
+      includeKey: true,
+      navigator: {
+        share: async () => {
+          throw abortErr;
+        },
+        clipboard: {
+          writeText: async (text) => {
+            clipboardCalls.push(text);
+          },
+        },
+      },
+    });
+    expect(cancelled).toEqual({ outcome: 'cancelled', sharedUrl: fullUrl });
+    expect(clipboardCalls).toHaveLength(0);
+
+    // 3. Desktop (no navigator.share) -> falls back to clipboard copy
+    const desktopCopied = await shareFamilyPass({
+      fullName: 'Arthur Mercer',
+      fullUrl,
+      includeKey: true,
+      navigator: {
+        clipboard: {
+          writeText: async (text) => {
+            clipboardCalls.push(text);
+          },
+        },
+      },
+    });
+    expect(desktopCopied).toEqual({ outcome: 'copied', sharedUrl: fullUrl });
+    expect(clipboardCalls).toEqual([fullUrl]);
+
+    // 4. Split-channel "Share link without key" strips #k= from shared/copied URL
+    const withoutKeyCalls: SharePayload[] = [];
+    const withoutKeyShare = await shareFamilyPass({
+      fullName: 'Arthur Mercer',
+      fullUrl,
+      includeKey: false,
+      navigator: {
+        share: async (payload) => {
+          withoutKeyCalls.push(payload);
+        },
+      },
+    });
+    expect(withoutKeyShare).toEqual({ outcome: 'shared', sharedUrl: linkWithoutKey });
+    expect(withoutKeyCalls[0]?.url).toBe(linkWithoutKey);
+    expect(withoutKeyCalls[0]?.url).not.toContain('#k=');
+
+    // 5. UI rendering: ShareFamilyPassAction + ArchivalDrawer Ownership Deed live vs example
+    const actionHtml = renderToStaticMarkup(
+      createElement(ShareFamilyPassAction, {
+        fullName: 'Arthur Mercer',
+        familyPassUrl: fullUrl,
+        variant: 'card',
+      }),
+    );
+    expect(actionHtml).toContain('Share Family Pass');
+    expect(actionHtml).toContain('Share link without key');
+    expect(actionHtml).toContain('Send the key separately for extra privacy');
+
+    const liveDeedHtml = renderToStaticMarkup(
+      createElement(ArchivalDrawer, {
+        open: true,
+        activeTab: 'deed',
+        onSelectTab: () => {},
+        onClose: () => {},
+        manifest: EXAMPLE_RELIC_MANIFEST,
+        mediaUrls: EXAMPLE_MEDIA_URLS,
+        deed: EXAMPLE_OWNERSHIP_DEED,
+        relicId: '7',
+        familyPassUrl: fullUrl,
+      }),
+    );
+    expect(liveDeedHtml).toContain('Share Family Pass');
+    expect(liveDeedHtml).toContain('Share link without key');
+
+    const exampleDeedHtml = renderToStaticMarkup(
+      createElement(ArchivalDrawer, {
+        open: true,
+        activeTab: 'deed',
+        onSelectTab: () => {},
+        onClose: () => {},
+        manifest: EXAMPLE_RELIC_MANIFEST,
+        mediaUrls: EXAMPLE_MEDIA_URLS,
+        deed: EXAMPLE_OWNERSHIP_DEED,
+        relicId: 'example-001',
+      }),
+    );
+    expect(exampleDeedHtml).not.toContain('Share Family Pass');
+  });
+
+  it('overhauls /example showcase with Arthur Mercer, Clara Mercer, non-SVG photographs, illustrative link handling, and ← Back to Home', () => {
+    expect(EXAMPLE_RELIC_MANIFEST.core.full_name).toBe('Arthur Mercer');
+    expect(EXAMPLE_RELIC_MANIFEST.core.birth_date_display).toBe('1941');
+    expect(EXAMPLE_RELIC_MANIFEST.core.death_date_display).toBe('2018');
+    expect(EXAMPLE_RELIC_MANIFEST.core.note).toBe(
+      'He knew how to listen to the sea and fix any watch.',
+    );
+    expect(EXAMPLE_OWNERSHIP_DEED.keeperDisplay).toBe('Clara Mercer');
+
+    // No legacy Russian example names anywhere in the example fixture or deed
+    const fixtureJson = JSON.stringify({
+      manifest: EXAMPLE_RELIC_MANIFEST,
+      deed: EXAMPLE_OWNERSHIP_DEED,
+      mediaKeys: Object.keys(EXAMPLE_MEDIA_URLS),
+    });
+    expect(fixtureJson).not.toMatch(/Ivan|Sokolov|Elena/i);
+
+    // Real photographic JPEG assets instead of inline cartoon SVGs
+    const portraitUrl = EXAMPLE_MEDIA_URLS[EXAMPLE_RELIC_MANIFEST.core.portrait.original_path];
+    expect(portraitUrl).toBeDefined();
+    expect(portraitUrl).not.toContain('data:image/svg+xml');
+    expect(EXAMPLE_RELIC_MANIFEST.core.portrait.mime).toBe('image/jpeg');
+
+    for (const photo of EXAMPLE_RELIC_MANIFEST.photos ?? []) {
+      const url = EXAMPLE_MEDIA_URLS[photo.original_path];
+      expect(url).toBeDefined();
+      expect(url).not.toContain('data:image/svg+xml');
+      expect(photo.mime).toBe('image/jpeg');
+    }
+
+    // Example MonumentView renders Arthur Mercer + calm ghost ← Back to Home link
+    const exampleMonumentHtml = renderToStaticMarkup(
+      createElement(MonumentView, {
+        manifest: EXAMPLE_RELIC_MANIFEST,
+        mediaUrls: EXAMPLE_MEDIA_URLS,
+        deed: EXAMPLE_OWNERSHIP_DEED,
+        relicId: 'example-001',
+        backLink: { label: '← Back to Home', ariaLabel: 'Back to Home', to: '/' },
+      }),
+    );
+    expect(exampleMonumentHtml).toContain('Arthur Mercer');
+    expect(exampleMonumentHtml).toContain('← Back to Home');
+    expect(exampleMonumentHtml).toContain('aria-label="Back to Home"');
+    expect(exampleMonumentHtml).toContain('text-[#6E655B]');
+    expect(exampleMonumentHtml).toContain('hover:text-[#2A2621]');
+    expect(exampleMonumentHtml).not.toContain('data:image/svg+xml');
+
+    // Ownership Deed tab shows KEEPER: CLARA MERCER and Links tab labels .example cleanly without a broken <a>
+    const deedHtml = renderToStaticMarkup(
+      createElement(ArchivalDrawer, {
+        open: true,
+        activeTab: 'deed',
+        onSelectTab: () => {},
+        onClose: () => {},
+        manifest: EXAMPLE_RELIC_MANIFEST,
+        mediaUrls: EXAMPLE_MEDIA_URLS,
+        deed: EXAMPLE_OWNERSHIP_DEED,
+        relicId: 'example-001',
+      }),
+    );
+    expect(deedHtml).toContain('KEEPER: CLARA MERCER');
+
+    const linksHtml = renderToStaticMarkup(
+      createElement(ArchivalDrawer, {
+        open: true,
+        activeTab: 'links',
+        onSelectTab: () => {},
+        onClose: () => {},
+        manifest: EXAMPLE_RELIC_MANIFEST,
+        mediaUrls: EXAMPLE_MEDIA_URLS,
+        deed: EXAMPLE_OWNERSHIP_DEED,
+        relicId: 'example-001',
+      }),
+    );
+    expect(linksHtml).toContain('Family Maritime &amp; Horology Collection Notes');
+    expect(linksHtml).toContain('https://quietmonument.example/collection/mercer-notes');
+    expect(linksHtml).toContain('Illustrative example');
+    expect(linksHtml).not.toContain('href="https://quietmonument.example/collection/mercer-notes"');
   });
 });

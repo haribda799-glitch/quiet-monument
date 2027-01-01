@@ -46,6 +46,7 @@ export function App() {
           mediaUrls={EXAMPLE_MEDIA_URLS}
           deed={EXAMPLE_OWNERSHIP_DEED}
           relicId="example-001"
+          backLink={{ label: '← Back to Home', ariaLabel: 'Back to Home', to: '/' }}
         />
       );
     case 'relic':

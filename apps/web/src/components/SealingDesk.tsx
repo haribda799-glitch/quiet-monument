@@ -37,6 +37,7 @@ import {
   maskRecoveryKey,
 } from '../services/passportFormat.js';
 import { RecoveryKeyQrScanner, ScanQrButton } from './RecoveryKeyQrScanner.js';
+import { ShareFamilyPassAction } from './ShareFamilyPassAction.js';
 import {
   clearSessionFamilyPassKey,
   getSessionFamilyPassKey,
@@ -2009,7 +2010,7 @@ export function SealingDesk() {
                   </div>
 
                   {/* Family Pass Link Box */}
-                  <div className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-4 sm:p-6 flex flex-col gap-3 min-w-0">
+                  <div className="bg-[#FBF9F4] border border-[#D9D0BE] rounded-xl p-4 sm:p-6 flex flex-col gap-4 min-w-0">
                     <span className="font-body text-[14px] font-medium text-[#1C1A17]">
                       Family Pass link
                     </span>
@@ -2029,7 +2030,17 @@ export function SealingDesk() {
                         {copiedLink ? 'Copied for Family Chat' : 'Copy Link for Family Chat'}
                       </button>
                     </div>
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+
+                    <div className="border-t border-[#D9D0BE] pt-4 flex flex-col gap-3">
+                      <ShareFamilyPassAction
+                        fullName={sealedResult.manifest.core.full_name}
+                        familyPassUrl={sealedResult.familyPassUrl}
+                        variant="card"
+                        onFullPassShared={() => setHasSavedPassportOrKey(true)}
+                      />
+                    </div>
+
+                    <div className="border-t border-[#D9D0BE] pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <p className="font-body text-[14px] text-[#5A5247]">
                         Keep this link like a key to your home.
                       </p>

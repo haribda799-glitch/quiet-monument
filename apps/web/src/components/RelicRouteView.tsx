@@ -18,6 +18,7 @@ import {
   extractRecoveryKeyInput,
   stripInvisibleKeyChars,
 } from '../services/fragmentKey.js';
+import { buildFamilyPassShareUrls } from '../services/shareFamilyPass.js';
 import {
   resolveAndOpenRelicById,
   type SealingAdapters,
@@ -36,6 +37,8 @@ interface UnlockedState {
   deed: OwnershipDeedMetadata;
   objectUrls: string[];
   encryptedBytes: Uint8Array;
+  /** Strictly in-memory Recovery Key for live network-resolved monuments (never persisted to storage). */
+  liveShareDekBase58?: string;
 }
 
 function buildMediaBlobUrls(
@@ -81,6 +84,7 @@ export interface UnlockedRelicPayload {
   media: Record<string, Uint8Array>;
   deed: OwnershipDeedMetadata;
   encryptedBytes: Uint8Array;
+  liveShareDekBase58?: string;
 }
 
 /**
@@ -135,6 +139,7 @@ export async function unlockRelicFromInput(params: {
     media: opened.media,
     deed: opened.deed,
     encryptedBytes: opened.encrypted,
+    liveShareDekBase58: normalizedKey,
   };
 }
 
@@ -224,6 +229,7 @@ export function RelicRouteView({ relicId }: RelicRouteViewProps) {
           objectUrls,
           deed: opened.deed,
           encryptedBytes: opened.encrypted,
+          liveShareDekBase58: fragmentKey,
         });
       } catch (err) {
         if (!cancelled) {
@@ -277,6 +283,9 @@ export function RelicRouteView({ relicId }: RelicRouteViewProps) {
         objectUrls,
         deed: payload.deed,
         encryptedBytes: payload.encryptedBytes,
+        ...(payload.liveShareDekBase58 !== undefined
+          ? { liveShareDekBase58: payload.liveShareDekBase58 }
+          : {}),
       });
     } catch (err) {
       setErrorMessage(formatUnlockError(err));
@@ -287,12 +296,24 @@ export function RelicRouteView({ relicId }: RelicRouteViewProps) {
 
   if (unlocked !== null) {
     const paddedArchiveId = /^\d+$/.test(relicId) ? relicId.padStart(3, '0') : relicId;
+    let liveFamilyPassUrl: string | undefined;
+    if (unlocked.liveShareDekBase58 !== undefined) {
+      try {
+        liveFamilyPassUrl = buildFamilyPassShareUrls({
+          relicId,
+          dekBase58: unlocked.liveShareDekBase58,
+        }).fullUrl;
+      } catch {
+        liveFamilyPassUrl = undefined;
+      }
+    }
     return (
       <MonumentView
         manifest={unlocked.manifest}
         mediaUrls={unlocked.mediaUrls}
         deed={unlocked.deed}
         relicId={relicId}
+        {...(liveFamilyPassUrl !== undefined ? { familyPassUrl: liveFamilyPassUrl } : {})}
         onDownloadEncryptedArchive={() =>
           downloadBytes(
             unlocked.encryptedBytes,

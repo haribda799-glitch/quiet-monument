@@ -311,10 +311,10 @@ describe('@quiet-monument/web Keeper Workspace & Sealing Desk', () => {
       validateOptionalSuccessorAddress('0xAbCdEf1234567890aBcDeF1234567890AbCdEf12'),
     ).toThrow(/checksum/i);
 
-    expect(() => validateOptionalSuccessorAddress('elena@example.org')).toThrow(
+    expect(() => validateOptionalSuccessorAddress('clara@example.org')).toThrow(
       /valid 0x address/i,
     );
-    expect(() => validateOptionalSuccessorAddress('Elena Sokolova')).toThrow(/valid 0x address/i);
+    expect(() => validateOptionalSuccessorAddress('Clara Mercer')).toThrow(/valid 0x address/i);
     expect(() => validateOptionalSuccessorAddress('0x1234')).toThrow(/valid 0x address/i);
     expect(() => validateOptionalSuccessorAddress(LOCAL_SANDBOX_KEEPER_ADDRESS)).toThrow(
       /same as your Keeper address/,

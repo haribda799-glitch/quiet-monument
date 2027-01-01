@@ -1,10 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RelicManifest } from '@quiet-monument/crypto-core';
 import type { OwnershipDeedMetadata } from '../data/exampleRelic.js';
+import { AppLink } from '../router.js';
 import { getVisibleDrawerTabs, type DrawerTabId } from '../services/drawerTabs.js';
 import { ArchivalDrawer } from './ArchivalDrawer.js';
 import { RemembranceRitual } from './RemembranceRitual.js';
 import { SunlitCanvas } from './SunlitCanvas.js';
+
+export interface MonumentBackLink {
+  label: string;
+  ariaLabel?: string;
+  to?: string;
+  onClick?: () => void;
+}
 
 export interface MonumentViewProps {
   manifest: RelicManifest;
@@ -14,6 +22,10 @@ export interface MonumentViewProps {
   onDownloadEncryptedArchive?: () => void;
   /** Optional handler to show a quiet archival return link in workspace preview mode. */
   onReturnToWorkspace?: () => void;
+  /** Optional quiet archival top-left back navigation (e.g. `← Back to Home` on `/example`). */
+  backLink?: MonumentBackLink;
+  /** Optional in-memory Family Pass URL for sharing a live unlocked monument (omitted on `/example` and previews). */
+  familyPassUrl?: string;
   /** Renders gracefully inside a scrollable mobile bottom sheet without locking height to 100dvh. */
   embeddedInSheet?: boolean;
 }
@@ -37,6 +49,8 @@ export function MonumentView({
   relicId,
   onDownloadEncryptedArchive,
   onReturnToWorkspace,
+  backLink,
+  familyPassUrl,
   embeddedInSheet = false,
 }: MonumentViewProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -96,7 +110,20 @@ export function MonumentView({
 
   const visibleTabs = getVisibleDrawerTabs(manifest);
 
-  const hasWorkspaceBackBar = onReturnToWorkspace !== undefined && !embeddedInSheet;
+  const resolvedBackLink: MonumentBackLink | null =
+    embeddedInSheet
+      ? null
+      : backLink !== undefined
+        ? backLink
+        : onReturnToWorkspace !== undefined
+          ? {
+              label: '← Return to Workspace',
+              ariaLabel: 'Return to Workspace',
+              onClick: onReturnToWorkspace,
+            }
+          : null;
+  const ghostBackLinkClass =
+    'inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[40px] px-3.5 -ml-2 rounded-full bg-transparent font-body text-[0.875rem] font-medium text-[#6E655B] hover:text-[#2A2621] hover:bg-[#2A2621]/[0.05] transition-colors duration-200 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] cursor-pointer';
   const portraitImgMaxHClass = embeddedInSheet
     ? 'max-h-[36dvh]'
     : 'max-h-[34dvh] sm:max-h-[54dvh] lg:max-h-[60dvh]';
@@ -119,17 +146,27 @@ export function MonumentView({
           : 'px-4 sm:px-gutter-2xl py-gutter-sm sm:py-gutter-lg'
       }
     >
-      {/* Top quiet space or subtle workspace return bar */}
-      {hasWorkspaceBackBar ? (
+      {/* Top quiet space or subtle archival back navigation */}
+      {resolvedBackLink !== null ? (
         <header className="relative z-20 w-full max-w-5xl mx-auto shrink-0 flex items-center justify-start pt-0.5 sm:pt-1 pb-3 md:pb-5">
-          <button
-            type="button"
-            aria-label="Return to Workspace"
-            onClick={onReturnToWorkspace}
-            className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[40px] px-3.5 -ml-2 rounded-full bg-transparent font-body text-[0.875rem] font-medium text-[#6E655B] hover:text-[#2A2621] hover:bg-[#2A2621]/[0.05] transition-colors duration-200 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] cursor-pointer"
-          >
-            ← Return to Workspace
-          </button>
+          {resolvedBackLink.to !== undefined ? (
+            <AppLink
+              to={resolvedBackLink.to}
+              aria-label={resolvedBackLink.ariaLabel ?? resolvedBackLink.label.replace(/^←\s*/, '')}
+              className={ghostBackLinkClass}
+            >
+              {resolvedBackLink.label}
+            </AppLink>
+          ) : (
+            <button
+              type="button"
+              aria-label={resolvedBackLink.ariaLabel ?? resolvedBackLink.label.replace(/^←\s*/, '')}
+              onClick={resolvedBackLink.onClick}
+              className={ghostBackLinkClass}
+            >
+              {resolvedBackLink.label}
+            </button>
+          )}
         </header>
       ) : (
         <div className="h-1 shrink-0" aria-hidden="true" />
@@ -320,6 +357,7 @@ export function MonumentView({
         mediaUrls={mediaUrls}
         deed={deed}
         relicId={relicId}
+        {...(familyPassUrl !== undefined ? { familyPassUrl } : {})}
         {...(onDownloadEncryptedArchive !== undefined ? { onDownloadEncryptedArchive } : {})}
       />
     </SunlitCanvas>

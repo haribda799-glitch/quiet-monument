@@ -18,6 +18,7 @@
     "@privy-io/react-auth": "^3.54.0",
     "@quiet-monument/crypto-core": "workspace:*",
     "ethers": "^6.18.0",
+    "jsqr": "^1.4.0",
     "pdf-lib": "^1.17.1",
     "qrcode": "^1.5.4",
     "react": "^19.2.9",

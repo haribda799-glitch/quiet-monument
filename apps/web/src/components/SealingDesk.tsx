@@ -22,6 +22,10 @@ import {
 import { downloadBytes } from '../services/download.js';
 import { getDraft, listDrafts, saveDraft, type KeeperDraft } from '../services/draftStore.js';
 import {
+  extractRecoveryKeyInput,
+  stripInvisibleKeyChars,
+} from '../services/fragmentKey.js';
+import {
   KeeperChainSwitchError,
   formatKeeperProviderError,
   useKeeperSession,
@@ -32,6 +36,7 @@ import {
   formatRecoveryKeyGroups,
   maskRecoveryKey,
 } from '../services/passportFormat.js';
+import { RecoveryKeyQrScanner, ScanQrButton } from './RecoveryKeyQrScanner.js';
 import {
   clearSessionFamilyPassKey,
   getSessionFamilyPassKey,
@@ -120,6 +125,9 @@ export function FamilyPassKeyContinuitySection({
   onExistingKeyChange,
   onToggleRotateKey,
 }: FamilyPassKeyContinuitySectionProps) {
+  const [keyHint, setKeyHint] = useState<string | null>(null);
+  const [qrScannerOpen, setQrScannerOpen] = useState(false);
+
   return (
     <section
       aria-label="Family Pass key continuity"
@@ -154,17 +162,47 @@ export function FamilyPassKeyContinuitySection({
             >
               Paste your current Family Pass Key to keep existing links &amp; passports working
             </label>
-            <input
-              id="existing-family-pass-key"
-              type="text"
-              value={existingKeyInput}
-              aria-invalid={existingKeyError !== null}
-              onChange={(e) => onExistingKeyChange(e.target.value)}
-              placeholder={EDITION_FAMILY_PASS_KEY_PLACEHOLDER}
-              autoComplete="off"
-              spellCheck={false}
-              className="qm-input font-label text-base sm:text-[14px]"
-            />
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <input
+                id="existing-family-pass-key"
+                type="text"
+                value={existingKeyInput}
+                aria-invalid={existingKeyError !== null}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  const parsed = extractRecoveryKeyInput(raw);
+                  if (parsed.extractedFromUrl) {
+                    onExistingKeyChange(parsed.key);
+                    setKeyHint('Key extracted from Family Pass link');
+                  } else {
+                    const cleaned = stripInvisibleKeyChars(raw);
+                    onExistingKeyChange(cleaned);
+                    if (cleaned.trim().length === 0) {
+                      setKeyHint(null);
+                    }
+                  }
+                }}
+                onBlur={() => {
+                  const trimmed = existingKeyInput.trim();
+                  if (trimmed !== existingKeyInput) {
+                    onExistingKeyChange(trimmed);
+                  }
+                }}
+                placeholder={EDITION_FAMILY_PASS_KEY_PLACEHOLDER}
+                autoComplete="off"
+                spellCheck={false}
+                className="qm-input flex-1 min-w-0 font-label text-base sm:text-[14px]"
+              />
+              <ScanQrButton onClick={() => setQrScannerOpen(true)} />
+            </div>
+            {keyHint !== null && (
+              <span
+                role="status"
+                className="font-body text-[13px] text-[#4E5947]"
+              >
+                {keyHint}
+              </span>
+            )}
             <span className="font-body text-[13px] text-[#5A5247]">
               Your key is used only in memory on this device and never saved to disk or any server.
             </span>
@@ -200,6 +238,19 @@ export function FamilyPassKeyContinuitySection({
           )}
         </span>
       </label>
+
+      <RecoveryKeyQrScanner
+        open={qrScannerOpen}
+        onClose={() => setQrScannerOpen(false)}
+        onDetected={(result) => {
+          onExistingKeyChange(result.key);
+          setKeyHint(
+            result.extractedFromUrl
+              ? 'Key extracted from Family Pass link'
+              : 'Recovery Key scanned from QR code',
+          );
+        }}
+      />
     </section>
   );
 }

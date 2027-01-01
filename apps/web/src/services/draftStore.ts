@@ -11,6 +11,7 @@ import {
   type RelicStory,
 } from '@quiet-monument/crypto-core';
 import { idbDelete, idbGet, idbGetAll, idbSet, tightCopyBytes } from './idbStore.js';
+import { normalizeValidMmDd } from './calendarIcs.js';
 
 export interface DraftMediaAsset {
   filename: string;
@@ -178,10 +179,22 @@ export function draftToArchiveInput(
     const birthTrimmed = draft.birthMmdd.trim();
     const deathTrimmed = draft.deathMmdd.trim();
     if (birthTrimmed.length > 0) {
-      core.birth_mmdd = validateMmDd(birthTrimmed, 'Birth Month & Day (MM-DD)');
+      const normalizedBirth = normalizeValidMmDd(birthTrimmed);
+      if (normalizedBirth === null) {
+        throw new ManifestValidationError(
+          'Birth anniversary reminder requires both a valid month and valid day for that month (or leave both blank if unknown).',
+        );
+      }
+      core.birth_mmdd = validateMmDd(normalizedBirth, 'Birth Month & Day (MM-DD)');
     }
     if (deathTrimmed.length > 0) {
-      core.death_mmdd = validateMmDd(deathTrimmed, 'Passing Month & Day (MM-DD)');
+      const normalizedDeath = normalizeValidMmDd(deathTrimmed);
+      if (normalizedDeath === null) {
+        throw new ManifestValidationError(
+          'Passing remembrance reminder requires both a valid month and valid day for that month (or leave both blank if unknown).',
+        );
+      }
+      core.death_mmdd = validateMmDd(normalizedDeath, 'Passing Month & Day (MM-DD)');
     }
   }
 

@@ -2,10 +2,327 @@ import type { RelicCore, RelicManifest } from '@quiet-monument/crypto-core';
 
 const textEncoder = new TextEncoder();
 
+export const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
+
+const MONTH_LABELS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
+const MONTH_NAME_TO_NUMBER: Readonly<Record<string, number>> = {
+  // English (full + standard abbreviations)
+  january: 1,
+  jan: 1,
+  february: 2,
+  feb: 2,
+  march: 3,
+  mar: 3,
+  april: 4,
+  apr: 4,
+  may: 5,
+  june: 6,
+  jun: 6,
+  july: 7,
+  jul: 7,
+  august: 8,
+  aug: 8,
+  september: 9,
+  sep: 9,
+  sept: 9,
+  october: 10,
+  oct: 10,
+  november: 11,
+  nov: 11,
+  december: 12,
+  dec: 12,
+  // Russian (nominative, genitive, prepositional, abbreviations)
+  январь: 1,
+  января: 1,
+  январе: 1,
+  янв: 1,
+  февраль: 2,
+  февраля: 2,
+  феврале: 2,
+  фев: 2,
+  февр: 2,
+  март: 3,
+  марта: 3,
+  марте: 3,
+  мар: 3,
+  апрель: 4,
+  апреля: 4,
+  апреле: 4,
+  апр: 4,
+  май: 5,
+  мая: 5,
+  мае: 5,
+  июнь: 6,
+  июня: 6,
+  июне: 6,
+  июн: 6,
+  июль: 7,
+  июля: 7,
+  июле: 7,
+  июл: 7,
+  август: 8,
+  августа: 8,
+  августе: 8,
+  авг: 8,
+  сентябрь: 9,
+  сентября: 9,
+  сентябре: 9,
+  сен: 9,
+  сент: 9,
+  октябрь: 10,
+  октября: 10,
+  октябре: 10,
+  окт: 10,
+  ноябрь: 11,
+  ноября: 11,
+  ноябре: 11,
+  ноя: 11,
+  нояб: 11,
+  декабрь: 12,
+  декабря: 12,
+  декабре: 12,
+  дек: 12,
+};
+
+/**
+ * Returns the maximum valid calendar day (`29`, `30`, or `31`) for a 1-indexed month (`1..12`).
+ * February allows `29` so leap-day birthdays and anniversaries are supported.
+ * Returns `31` when no valid month is selected yet.
+ */
+export function getMaxDaysInMonth(month: number | string): number {
+  const num =
+    typeof month === 'number'
+      ? month
+      : (() => {
+          const digits = month.trim().replace(/\D/g, '');
+          return digits.length > 0 ? Number(digits) : NaN;
+        })();
+
+  if (!Number.isInteger(num) || num < 1 || num > 12) {
+    return 31;
+  }
+  return DAYS_IN_MONTH[num - 1] ?? 31;
+}
+
+/**
+ * Clamps user-edited month/day strings to the selected month's actual day range
+ * (e.g. Feb max 29, Apr/Jun/Sep/Nov max 30, others max 31) so invalid dates like
+ * `Feb 30` or `Apr 31` cannot be saved.
+ */
+export function clampStructuredMonthDay(
+  monthInput: string,
+  dayInput: string,
+): { month: string; day: string; clamped: boolean; maxDay: number } {
+  const monthDigits = monthInput.replace(/\D/g, '').slice(0, 2);
+  const monthNum = monthDigits.length > 0 ? Number(monthDigits) : NaN;
+  const cleanMonth =
+    Number.isInteger(monthNum) && monthNum >= 1 && monthNum <= 12
+      ? String(monthNum).padStart(2, '0')
+      : '';
+
+  const maxDay = getMaxDaysInMonth(cleanMonth);
+  const rawDay = dayInput.replace(/\D/g, '').slice(0, 2);
+
+  if (rawDay.length === 0) {
+    return { month: cleanMonth, day: '', clamped: false, maxDay };
+  }
+  if (rawDay === '00') {
+    return { month: cleanMonth, day: '01', clamped: true, maxDay };
+  }
+
+  const dayNum = Number(rawDay);
+  if (dayNum > maxDay) {
+    return {
+      month: cleanMonth,
+      day: String(maxDay).padStart(2, '0'),
+      clamped: true,
+      maxDay,
+    };
+  }
+
+  return { month: cleanMonth, day: rawDay, clamped: false, maxDay };
+}
+
+export type StructuredMonthDayValidation =
+  | { status: 'empty' }
+  | { status: 'incomplete'; message: string }
+  | { status: 'invalid'; message: string }
+  | { status: 'valid'; month: string; day: string; mmdd: string };
+
+/**
+ * Validates an independent `(month, day)` reminder pair:
+ * - Both blank -> `empty` (allowed; exact date unknown or omitted).
+ * - Only one filled -> `incomplete`.
+ * - Out-of-range day for the month (e.g. Feb 30, Apr 31) -> `invalid`.
+ * - Both valid -> canonical zero-padded `MM-DD`.
+ */
+export function validateStructuredMonthDay(
+  monthInput: string,
+  dayInput: string,
+): StructuredMonthDayValidation {
+  const cleanMonth = monthInput.trim();
+  const cleanDay = dayInput.trim();
+
+  if (cleanMonth.length === 0 && cleanDay.length === 0) {
+    return { status: 'empty' };
+  }
+  if (cleanMonth.length === 0 || cleanDay.length === 0) {
+    return {
+      status: 'incomplete',
+      message: 'Select both month and day, or leave both blank if the exact day is unknown.',
+    };
+  }
+
+  if (!/^\d{1,2}$/.test(cleanMonth)) {
+    return { status: 'invalid', message: 'Select a valid month (January–December).' };
+  }
+  const monthNum = Number(cleanMonth);
+  if (monthNum < 1 || monthNum > 12) {
+    return { status: 'invalid', message: 'Select a valid month (January–December).' };
+  }
+
+  const maxDay = getMaxDaysInMonth(monthNum);
+  const monthLabel = MONTH_LABELS[monthNum - 1] ?? 'the selected month';
+  if (!/^\d{1,2}$/.test(cleanDay)) {
+    return {
+      status: 'invalid',
+      message: `Enter a valid day between 1 and ${maxDay} for ${monthLabel}.`,
+    };
+  }
+  const dayNum = Number(cleanDay);
+  if (dayNum < 1 || dayNum > maxDay) {
+    return {
+      status: 'invalid',
+      message: `${monthLabel} has at most ${maxDay} days.`,
+    };
+  }
+
+  const month = String(monthNum).padStart(2, '0');
+  const day = String(dayNum).padStart(2, '0');
+  return {
+    status: 'valid',
+    month,
+    day,
+    mmdd: `${month}-${day}`,
+  };
+}
+
+/**
+ * Normalizes a structured `MM-DD` (or `M-D` / `MM-D`) string if and only if both month
+ * and calendar day are valid for that month. Rejects `02-30`, `04-31`, `05-`, and empty strings.
+ */
+export function normalizeValidMmDd(raw: string | undefined | null): string | null {
+  if (typeof raw !== 'string') {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  const match = /^(\d{1,2})-(\d{1,2})$/.exec(trimmed);
+  if (match === null) {
+    return null;
+  }
+  const validated = validateStructuredMonthDay(match[1]!, match[2]!);
+  return validated.status === 'valid' ? validated.mmdd : null;
+}
+
+function buildValidSuggestion(
+  monthNum: number,
+  dayNum: number,
+): { month: string; day: string; mmdd: string } | null {
+  if (!Number.isInteger(monthNum) || monthNum < 1 || monthNum > 12) {
+    return null;
+  }
+  const maxDay = getMaxDaysInMonth(monthNum);
+  if (!Number.isInteger(dayNum) || dayNum < 1 || dayNum > maxDay) {
+    return null;
+  }
+  const month = String(monthNum).padStart(2, '0');
+  const day = String(dayNum).padStart(2, '0');
+  return { month, day, mmdd: `${month}-${day}` };
+}
+
+/**
+ * Non-destructive, best-effort UI pre-fill helper used ONLY when the Keeper toggles
+ * the `.ics` reminder checkbox ON while a structured month/day slot is empty.
+ *
+ * Recognizes unambiguous ISO (`YYYY-MM-DD`), dotted (`DD.MM.YYYY`), and English/Russian
+ * month-name dates (`18 октября 1936`, `25 января 2025`, `May 14, 1941`).
+ * Never guesses ambiguous slash dates (`05/06/1941`) or year/season-only strings (`1936`, `весна 1942`).
+ */
+export function suggestMonthDayFromText(
+  text: string,
+): { month: string; day: string; mmdd: string } | null {
+  if (typeof text !== 'string') {
+    return null;
+  }
+  const cleaned = text.replace(/[\u200B-\u200F\uFEFF]/g, '').trim();
+  if (cleaned.length === 0) {
+    return null;
+  }
+
+  // 1. Unambiguous ISO YYYY-MM-DD or YYYY.MM.DD
+  const isoMatch = /(?<!\d)(\d{4})[-.](\d{1,2})[-.](\d{1,2})(?!\d)/.exec(cleaned);
+  if (isoMatch !== null) {
+    return buildValidSuggestion(Number(isoMatch[2]), Number(isoMatch[3]));
+  }
+
+  // 2. Unambiguous European / Russian dotted DD.MM.YYYY (with optional trailing "г." / "года")
+  const dottedMatch = /(?<!\d)(\d{1,2})\.(\d{1,2})\.(\d{4})(?!\d)/.exec(cleaned);
+  if (dottedMatch !== null) {
+    return buildValidSuggestion(Number(dottedMatch[2]), Number(dottedMatch[1]));
+  }
+
+  // 3a. Day + Named Month (e.g. "18 октября 1936", "25 января 2025", "14 May 1941", "3rd Nov 2018")
+  const dayFirstRegex =
+    /(?<![\p{N}])(\d{1,2})(?![\p{N}])(?:st|nd|rd|th|-?го|-?е)?\s+([\p{L}]+)\.?(?![\p{L}])/giu;
+  for (const match of cleaned.matchAll(dayFirstRegex)) {
+    const dayNum = Number(match[1]);
+    const wordKey = (match[2] ?? '').toLowerCase().replace(/ё/g, 'е');
+    const monthNum = MONTH_NAME_TO_NUMBER[wordKey];
+    if (monthNum !== undefined) {
+      return buildValidSuggestion(monthNum, dayNum);
+    }
+  }
+
+  // 3b. Named Month + Day (e.g. "May 14, 1941", "Nov. 3, 2018", "Октябрь 18, 1936")
+  // Negative lookahead (?![\p{N}]) prevents "May 1941" from matching "19" out of a 4-digit year.
+  const monthFirstRegex =
+    /(?<![\p{L}])([\p{L}]+)\.?\s+(\d{1,2})(?![\p{N}])(?:st|nd|rd|th)?/giu;
+  for (const match of cleaned.matchAll(monthFirstRegex)) {
+    const wordKey = (match[1] ?? '').toLowerCase().replace(/ё/g, 'е');
+    const dayNum = Number(match[2]);
+    const monthNum = MONTH_NAME_TO_NUMBER[wordKey];
+    if (monthNum !== undefined) {
+      return buildValidSuggestion(monthNum, dayNum);
+    }
+  }
+
+  return null;
+}
+
 export function hasRemembranceDates(
   core: Pick<RelicCore, 'birth_mmdd' | 'death_mmdd'>,
 ): boolean {
-  return Boolean(core.birth_mmdd || core.death_mmdd);
+  return (
+    normalizeValidMmDd(core.birth_mmdd) !== null ||
+    normalizeValidMmDd(core.death_mmdd) !== null
+  );
 }
 
 function escapeIcsText(value: string): string {
@@ -62,13 +379,14 @@ function resolveStartAndEndDates(
   mmdd: string,
   referenceYear: number,
 ): { dtStart: string; dtEnd: string } | null {
-  const match = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.exec(mmdd);
-  if (match === null) {
+  const normalized = normalizeValidMmDd(mmdd);
+  if (normalized === null) {
     return null;
   }
 
-  const month = Number(match[1]);
-  const day = Number(match[2]);
+  const [monthPart, dayPart] = normalized.split('-');
+  const month = Number(monthPart);
+  const day = Number(dayPart);
 
   // If 02-29 is specified, anchor DTSTART on a leap year so the calendar date exists cleanly.
   let year = referenceYear;
@@ -99,14 +417,20 @@ function sanitizeUidPart(input: string): string {
 
 /**
  * Generates an RFC 5545 `.ics` calendar file with yearly recurring all-day remembrance events
- * for `birth_mmdd` and/or `death_mmdd`. Returns `null` if neither date is defined.
+ * relying strictly on structured `birth_mmdd` and/or `death_mmdd` fields.
+ * - Both valid -> 2 annual `VEVENT`s
+ * - Only one valid -> 1 annual `VEVENT`
+ * - Neither valid -> `null`
  */
 export function generateRemembranceIcs(
   manifest: Pick<RelicManifest, 'core' | 'relic_meta'>,
   options: { referenceDate?: Date; relicId?: string } = {},
 ): string | null {
   const { core, relic_meta } = manifest;
-  if (!hasRemembranceDates(core)) {
+  const validBirthMmDd = normalizeValidMmDd(core.birth_mmdd);
+  const validDeathMmDd = normalizeValidMmDd(core.death_mmdd);
+
+  if (validBirthMmDd === null && validDeathMmDd === null) {
     return null;
   }
 
@@ -115,15 +439,17 @@ export function generateRemembranceIcs(
   const referenceYear = now.getUTCFullYear();
   const uidBase = sanitizeUidPart(options.relicId ?? `ed-${relic_meta.edition}`);
 
-  const lines: string[] = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//Quiet Monument//Sunlit Archival Herbarium//EN',
-    'CALSCALE:GREGORIAN',
-    'METHOD:PUBLISH',
-  ];
+  const lifespanParts = [core.birth_date_display.trim(), core.death_date_display.trim()].filter(
+    (part) => part.length > 0,
+  );
+  const descriptionText =
+    lifespanParts.length > 0
+      ? `Annual remembrance of ${core.full_name} (${lifespanParts.join(' — ')}).`
+      : `Annual remembrance of ${core.full_name}.`;
 
-  const pushEvent = (kind: 'birth' | 'death', mmdd: string, summary: string, description: string) => {
+  const eventBlocks: string[] = [];
+
+  const pushEvent = (kind: 'birth' | 'death', mmdd: string, summary: string) => {
     const range = resolveStartAndEndDates(mmdd, referenceYear);
     if (range === null) {
       return;
@@ -137,34 +463,37 @@ export function generateRemembranceIcs(
       `DTEND;VALUE=DATE:${range.dtEnd}`,
       'RRULE:FREQ=YEARLY',
       `SUMMARY:${escapeIcsText(summary)}`,
-      `DESCRIPTION:${escapeIcsText(description)}`,
+      `DESCRIPTION:${escapeIcsText(descriptionText)}`,
       'TRANSP:TRANSPARENT',
       'END:VEVENT',
     ];
     for (const rawLine of eventLines) {
-      lines.push(foldIcsLine(rawLine));
+      eventBlocks.push(foldIcsLine(rawLine));
     }
   };
 
-  if (core.birth_mmdd !== undefined) {
-    pushEvent(
-      'birth',
-      core.birth_mmdd,
-      `Birthday Remembrance — ${core.full_name}`,
-      `Annual remembrance of ${core.full_name} (${core.birth_date_display} — ${core.death_date_display}).`,
-    );
+  if (validBirthMmDd !== null) {
+    pushEvent('birth', validBirthMmDd, `Birthday Remembrance — ${core.full_name}`);
   }
 
-  if (core.death_mmdd !== undefined) {
-    pushEvent(
-      'death',
-      core.death_mmdd,
-      `Anniversary Remembrance — ${core.full_name}`,
-      `Annual remembrance of ${core.full_name} (${core.birth_date_display} — ${core.death_date_display}).`,
-    );
+  if (validDeathMmDd !== null) {
+    pushEvent('death', validDeathMmDd, `Anniversary Remembrance — ${core.full_name}`);
   }
 
-  lines.push('END:VCALENDAR');
+  if (eventBlocks.length === 0) {
+    return null;
+  }
+
+  const lines: string[] = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Quiet Monument//Sunlit Archival Herbarium//EN',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    ...eventBlocks,
+    'END:VCALENDAR',
+  ];
+
   return `${lines.join('\r\n')}\r\n`;
 }
 

@@ -13,12 +13,17 @@ import {
 import type { OwnershipDeedMetadata } from '../data/exampleRelic.js';
 import { AppLink, useLocationHash } from '../router.js';
 import { downloadBytes } from '../services/download.js';
-import { extractFamilyPassKey } from '../services/fragmentKey.js';
+import {
+  extractFamilyPassKey,
+  extractRecoveryKeyInput,
+  stripInvisibleKeyChars,
+} from '../services/fragmentKey.js';
 import {
   resolveAndOpenRelicById,
   type SealingAdapters,
 } from '../services/sealingService.js';
 import { MonumentView } from './MonumentView.js';
+import { RecoveryKeyQrScanner, ScanQrButton } from './RecoveryKeyQrScanner.js';
 import { SunlitCanvas } from './SunlitCanvas.js';
 
 export interface RelicRouteViewProps {
@@ -88,7 +93,8 @@ export async function unlockRelicFromInput(params: {
   selectedFile?: { name: string; bytes: Uint8Array } | null;
   adapters?: SealingAdapters;
 }): Promise<UnlockedRelicPayload> {
-  const normalizedKey = normalizeRecoveryKeyInput(params.keyInput);
+  const extracted = extractRecoveryKeyInput(params.keyInput);
+  const normalizedKey = normalizeRecoveryKeyInput(extracted.key);
   if (normalizedKey.length === 0) {
     throw new Error('Please paste your Family Pass key or full Family Pass link.');
   }
@@ -163,6 +169,8 @@ export function RelicRouteView({ relicId }: RelicRouteViewProps) {
   const fragmentKey = extractFamilyPassKey({ hash });
 
   const [dekInput, setDekInput] = useState<string>(() => fragmentKey ?? '');
+  const [keyHint, setKeyHint] = useState<string | null>(null);
+  const [qrScannerOpen, setQrScannerOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState<{ name: string; bytes: Uint8Array } | null>(
     null,
   );
@@ -353,17 +361,46 @@ export function RelicRouteView({ relicId }: RelicRouteViewProps) {
                 >
                   Family Pass key
                 </label>
-                <input
-                  id="relic-family-pass-key"
-                  type="text"
-                  value={dekInput}
-                  onChange={(e) => setDekInput(e.target.value)}
-                  placeholder="Paste Recovery Key or full Family Pass link"
-                  autoFocus={fragmentKey === null}
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="qm-input font-label text-base sm:text-[14px] text-[#1C1A17]"
-                />
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <input
+                    id="relic-family-pass-key"
+                    type="text"
+                    value={dekInput}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setErrorMessage(null);
+                      const parsed = extractRecoveryKeyInput(raw);
+                      if (parsed.extractedFromUrl) {
+                        setDekInput(parsed.key);
+                        setKeyHint('Key extracted from Family Pass link');
+                      } else {
+                        const cleaned = stripInvisibleKeyChars(raw);
+                        setDekInput(cleaned);
+                        if (cleaned.trim().length === 0) {
+                          setKeyHint(null);
+                        }
+                      }
+                    }}
+                    onBlur={() => setDekInput((prev) => prev.trim())}
+                    placeholder="Paste Recovery Key or full Family Pass link"
+                    autoFocus={fragmentKey === null}
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="qm-input flex-1 min-w-0 font-label text-base sm:text-[14px] text-[#1C1A17]"
+                  />
+                  <ScanQrButton
+                    onClick={() => setQrScannerOpen(true)}
+                    disabled={isOpening}
+                  />
+                </div>
+                {keyHint !== null && (
+                  <span
+                    role="status"
+                    className="font-body text-[0.8125rem] text-[#4E5947]"
+                  >
+                    {keyHint}
+                  </span>
+                )}
               </div>
 
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
@@ -428,6 +465,19 @@ export function RelicRouteView({ relicId }: RelicRouteViewProps) {
       </main>
 
       <div className="h-1" aria-hidden="true" />
+      <RecoveryKeyQrScanner
+        open={qrScannerOpen}
+        onClose={() => setQrScannerOpen(false)}
+        onDetected={(result) => {
+          setErrorMessage(null);
+          setDekInput(result.key);
+          setKeyHint(
+            result.extractedFromUrl
+              ? 'Key extracted from Family Pass link'
+              : 'Recovery Key scanned from QR code',
+          );
+        }}
+      />
     </SunlitCanvas>
   );
 }

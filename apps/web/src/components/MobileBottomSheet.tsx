@@ -19,6 +19,8 @@ export interface MobileBottomSheetProps {
   bodyClassName?: string;
   /** Hides the sheet on >= md viewports when true (default true). */
   mobileOnly?: boolean;
+  /** Renders as a mobile bottom sheet on < md and a centered archival modal on >= md. */
+  responsiveModal?: boolean;
   children: ReactNode;
 }
 
@@ -60,6 +62,7 @@ export function MobileBottomSheet({
   headerAction,
   bodyClassName = 'px-4 py-4',
   mobileOnly = true,
+  responsiveModal = false,
   children,
 }: MobileBottomSheetProps) {
   const titleId = useId();
@@ -177,7 +180,9 @@ export function MobileBottomSheet({
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex flex-col justify-end ${mobileOnly ? 'md:hidden' : ''}`}
+      className={`fixed inset-0 z-50 flex flex-col justify-end ${mobileOnly ? 'md:hidden' : ''} ${
+        responsiveModal ? 'md:items-center md:justify-center md:p-6' : ''
+      }`}
       data-sheet-state={sheetState}
     >
       {/* Backdrop */}
@@ -203,7 +208,11 @@ export function MobileBottomSheet({
             ? { transform: `translateY(${Math.round(dragOffsetY)}px)` }
             : undefined
         }
-        className="qm-sheet-panel relative z-10 w-full rounded-t-[18px] bg-[#FBF9F4] border-t border-[#D9D0BE] shadow-[0_-12px_36px_rgba(28,26,23,0.14)] flex flex-col overflow-hidden outline-none focus:outline-none"
+        className={`qm-sheet-panel relative z-10 w-full rounded-t-[18px] bg-[#FBF9F4] border-t border-[#D9D0BE] shadow-[0_-12px_36px_rgba(28,26,23,0.14)] flex flex-col overflow-hidden outline-none focus:outline-none ${
+          responsiveModal
+            ? 'md:max-w-[460px] md:rounded-[18px] md:border md:border-[#D9D0BE] md:shadow-[0_18px_48px_rgba(28,26,23,0.16)]'
+            : ''
+        }`}
       >
         {/* Top drag-handle & header area: ONLY this zone handles swipe-to-dismiss */}
         <div
@@ -213,7 +222,10 @@ export function MobileBottomSheet({
           onTouchCancel={handleHeaderTouchEnd}
           className="shrink-0 touch-none select-none bg-[#FBF9F4] border-b border-[#D9D0BE]"
         >
-          <div className="pt-2.5 pb-1 flex justify-center" aria-hidden="true">
+          <div
+            className={`pt-2.5 pb-1 flex justify-center ${responsiveModal ? 'md:hidden' : ''}`}
+            aria-hidden="true"
+          >
             <span className="w-10 h-1 rounded-full bg-[#8C8272]/60" />
           </div>
 

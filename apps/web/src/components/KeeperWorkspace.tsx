@@ -36,6 +36,16 @@ import {
   type RelicRecord,
 } from '../services/chain.js';
 import {
+  clampStructuredMonthDay,
+  normalizeValidMmDd,
+  suggestMonthDayFromText,
+  validateStructuredMonthDay,
+} from '../services/calendarIcs.js';
+import {
+  extractRecoveryKeyInput,
+  stripInvisibleKeyChars,
+} from '../services/fragmentKey.js';
+import {
   InsufficientZeroGBalanceError,
   ZeroGMirrorError,
   extractZeroGTechnicalDetail,
@@ -73,6 +83,7 @@ import {
 } from '../services/draftStore.js';
 import { MobileBottomSheet } from './MobileBottomSheet.js';
 import { MonumentView } from './MonumentView.js';
+import { RecoveryKeyQrScanner, ScanQrButton } from './RecoveryKeyQrScanner.js';
 import {
   AcceptKeepershipOfferCard,
   EntrustedSuccessorCard,
@@ -552,6 +563,8 @@ export function KeeperWorkspace() {
   const [remoteZeroGTxHashes, setRemoteZeroGTxHashes] = useState<Record<number, string>>({});
   const [restorePanelOpen, setRestorePanelOpen] = useState(false);
   const [restoreKeyInput, setRestoreKeyInput] = useState('');
+  const [restoreKeyHint, setRestoreKeyHint] = useState<string | null>(null);
+  const [restoreQrOpen, setRestoreQrOpen] = useState(false);
   const [isRestoringDraft, setIsRestoringDraft] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1036,6 +1049,7 @@ export function KeeperWorkspace() {
       });
 
       setRestoreKeyInput('');
+      setRestoreKeyHint(null);
       setRestorePanelOpen(false);
       const refreshedShelf = await listDrafts();
       setShelf(refreshedShelf);
@@ -1159,6 +1173,12 @@ export function KeeperWorkspace() {
     }
     const birthDisplay = activeDraft.birthDateDisplay.trim();
     const deathDisplay = activeDraft.deathDateDisplay.trim();
+    const validBirthMmDd = activeDraft.enableCalendarReminder
+      ? normalizeValidMmDd(activeDraft.birthMmdd)
+      : null;
+    const validDeathMmDd = activeDraft.enableCalendarReminder
+      ? normalizeValidMmDd(activeDraft.deathMmdd)
+      : null;
     const manifest: RelicManifest = {
       schema_version: '1.0',
       relic_meta: {
@@ -1173,12 +1193,8 @@ export function KeeperWorkspace() {
             : 'Untitled monument',
         birth_date_display: birthDisplay.length > 0 ? birthDisplay : 'Born',
         death_date_display: deathDisplay.length > 0 ? deathDisplay : 'Passed',
-        ...(activeDraft.enableCalendarReminder && activeDraft.birthMmdd.trim().length > 0
-          ? { birth_mmdd: activeDraft.birthMmdd.trim() }
-          : {}),
-        ...(activeDraft.enableCalendarReminder && activeDraft.deathMmdd.trim().length > 0
-          ? { death_mmdd: activeDraft.deathMmdd.trim() }
-          : {}),
+        ...(validBirthMmDd !== null ? { birth_mmdd: validBirthMmDd } : {}),
+        ...(validDeathMmDd !== null ? { death_mmdd: validDeathMmDd } : {}),
         ...(activeDraft.note.trim().length > 0 ? { note: activeDraft.note.trim() } : {}),
         portrait: {
           original_path: activeDraft.portrait?.path ?? 'media/portrait_placeholder',
@@ -1478,21 +1494,32 @@ export function KeeperWorkspace() {
       targetSection ??= 'cover';
     }
     if (draft.enableCalendarReminder) {
-      if (draft.birthMmdd.trim().length > 0) {
+      const birthParts = parseMmDdParts(draft.birthMmdd);
+      const birthCheck = validateStructuredMonthDay(birthParts.month, birthParts.day);
+      if (birthCheck.status === 'incomplete' || birthCheck.status === 'invalid') {
+        errors.birthMmdd = birthCheck.message;
+        targetSection ??= 'cover';
+      } else if (birthCheck.status === 'valid') {
         try {
-          validateMmDd(draft.birthMmdd.trim(), 'Birth Month & Day');
+          validateMmDd(birthCheck.mmdd, 'Birth anniversary');
         } catch (err) {
           errors.birthMmdd =
-            err instanceof Error ? err.message : 'Use MM-DD format, e.g. 05-14.';
+            err instanceof Error ? err.message : 'Select a valid birth month and day.';
           targetSection ??= 'cover';
         }
       }
-      if (draft.deathMmdd.trim().length > 0) {
+
+      const deathParts = parseMmDdParts(draft.deathMmdd);
+      const deathCheck = validateStructuredMonthDay(deathParts.month, deathParts.day);
+      if (deathCheck.status === 'incomplete' || deathCheck.status === 'invalid') {
+        errors.deathMmdd = deathCheck.message;
+        targetSection ??= 'cover';
+      } else if (deathCheck.status === 'valid') {
         try {
-          validateMmDd(draft.deathMmdd.trim(), 'Passing Month & Day');
+          validateMmDd(deathCheck.mmdd, 'Passing remembrance');
         } catch (err) {
           errors.deathMmdd =
-            err instanceof Error ? err.message : 'Use MM-DD format, e.g. 11-03.';
+            err instanceof Error ? err.message : 'Select a valid passing month and day.';
           targetSection ??= 'cover';
         }
       }
@@ -2748,19 +2775,45 @@ export function KeeperWorkspace() {
                           >
                             Family Pass key
                           </label>
-                          <input
-                            id="restore-family-pass-key"
-                            type="text"
-                            value={restoreKeyInput}
-                            onChange={(e) => {
-                              setRestoreError(null);
-                              setRestoreKeyInput(e.target.value);
-                            }}
-                            placeholder="Paste Recovery Key or full Family Pass link"
-                            autoComplete="off"
-                            spellCheck={false}
-                            className="qm-input font-label text-base sm:text-[14px] text-[#1C1A17]"
-                          />
+                          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                            <input
+                              id="restore-family-pass-key"
+                              type="text"
+                              value={restoreKeyInput}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                setRestoreError(null);
+                                const parsed = extractRecoveryKeyInput(raw);
+                                if (parsed.extractedFromUrl) {
+                                  setRestoreKeyInput(parsed.key);
+                                  setRestoreKeyHint('Key extracted from Family Pass link');
+                                } else {
+                                  const cleaned = stripInvisibleKeyChars(raw);
+                                  setRestoreKeyInput(cleaned);
+                                  if (cleaned.trim().length === 0) {
+                                    setRestoreKeyHint(null);
+                                  }
+                                }
+                              }}
+                              onBlur={() => setRestoreKeyInput((prev) => prev.trim())}
+                              placeholder="Paste Recovery Key or full Family Pass link"
+                              autoComplete="off"
+                              spellCheck={false}
+                              className="qm-input flex-1 min-w-0 font-label text-base sm:text-[14px] text-[#1C1A17]"
+                            />
+                            <ScanQrButton
+                              onClick={() => setRestoreQrOpen(true)}
+                              disabled={isRestoringDraft}
+                            />
+                          </div>
+                          {restoreKeyHint !== null && (
+                            <span
+                              role="status"
+                              className="font-body text-[13px] text-[#4E5947]"
+                            >
+                              {restoreKeyHint}
+                            </span>
+                          )}
                           <span className="font-body text-[13px] text-[#5A5247]">
                             Grouped keys from your printed passport and full{' '}
                             <code className="font-label text-[12px]">#k=</code> links both work.
@@ -2798,12 +2851,26 @@ export function KeeperWorkspace() {
                               setRestorePanelOpen(false);
                               setRestoreError(null);
                               setRestoreKeyInput('');
+                              setRestoreKeyHint(null);
                             }}
                             className="qm-btn-ghost w-full sm:w-auto rounded-full px-4 cursor-pointer"
                           >
                             Cancel
                           </button>
                         </div>
+                        <RecoveryKeyQrScanner
+                          open={restoreQrOpen}
+                          onClose={() => setRestoreQrOpen(false)}
+                          onDetected={(result) => {
+                            setRestoreError(null);
+                            setRestoreKeyInput(result.key);
+                            setRestoreKeyHint(
+                              result.extractedFromUrl
+                                ? 'Key extracted from Family Pass link'
+                                : 'Recovery Key scanned from QR code',
+                            );
+                          }}
+                        />
                       </form>
                     )}
                   </div>
@@ -2949,12 +3016,42 @@ export function KeeperWorkspace() {
                           <input
                             type="checkbox"
                             checked={activeDraft.enableCalendarReminder}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              const nextChecked = e.target.checked;
+                              clearFieldError('birthMmdd');
+                              clearFieldError('deathMmdd');
                               updateDraft(
-                                (d) => ({ ...d, enableCalendarReminder: e.target.checked }),
+                                (d) => {
+                                  let nextBirthMmdd = d.birthMmdd;
+                                  let nextDeathMmdd = d.deathMmdd;
+                                  if (nextChecked) {
+                                    if (nextBirthMmdd.trim().length === 0) {
+                                      const suggestedBirth = suggestMonthDayFromText(
+                                        d.birthDateDisplay,
+                                      );
+                                      if (suggestedBirth !== null) {
+                                        nextBirthMmdd = suggestedBirth.mmdd;
+                                      }
+                                    }
+                                    if (nextDeathMmdd.trim().length === 0) {
+                                      const suggestedDeath = suggestMonthDayFromText(
+                                        d.deathDateDisplay,
+                                      );
+                                      if (suggestedDeath !== null) {
+                                        nextDeathMmdd = suggestedDeath.mmdd;
+                                      }
+                                    }
+                                  }
+                                  return {
+                                    ...d,
+                                    enableCalendarReminder: nextChecked,
+                                    birthMmdd: nextBirthMmdd,
+                                    deathMmdd: nextDeathMmdd,
+                                  };
+                                },
                                 true,
-                              )
-                            }
+                              );
+                            }}
                             className="qm-checkbox"
                           />
                           <span className="font-body text-[0.875rem] text-[#1C1A17]">
@@ -2966,146 +3063,156 @@ export function KeeperWorkspace() {
                           const birthParts = parseMmDdParts(activeDraft.birthMmdd);
                           const deathParts = parseMmDdParts(activeDraft.deathMmdd);
                           return (
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-[14px] bg-[#FBF9F4] border border-[#D9D0BE] p-3.5 sm:p-4">
-                              <fieldset className="flex flex-col gap-1.5 min-w-0">
-                                <legend className="font-body text-[0.875rem] font-medium text-[#1C1A17] mb-1">
-                                  Birth reminder
-                                </legend>
-                                <div className="grid grid-cols-[1fr_5.25rem] gap-2">
-                                  <select
-                                    id="field-birth-month"
-                                    aria-label="Birth reminder month"
-                                    value={birthParts.month}
-                                    aria-invalid={fieldErrors.birthMmdd !== undefined}
-                                    onChange={(e) => {
-                                      clearFieldError('birthMmdd');
-                                      updateDraft((d) => ({
-                                        ...d,
-                                        birthMmdd: combineMmDdParts(
+                            <div className="flex flex-col gap-3 rounded-[14px] bg-[#FBF9F4] border border-[#D9D0BE] p-3.5 sm:p-4">
+                              <p className="font-body text-[0.8125rem] leading-relaxed text-[#5A5247]">
+                                Optional — leave a date blank if the exact day is unknown. You can
+                                set just one or both.
+                              </p>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <fieldset className="flex flex-col gap-1.5 min-w-0">
+                                  <legend className="font-body text-[0.875rem] font-medium text-[#1C1A17] mb-1">
+                                    Birth anniversary
+                                  </legend>
+                                  <div className="grid grid-cols-[1fr_5.25rem] gap-2">
+                                    <select
+                                      id="field-birth-month"
+                                      aria-label="Birth reminder month"
+                                      value={birthParts.month}
+                                      aria-invalid={fieldErrors.birthMmdd !== undefined}
+                                      onChange={(e) => {
+                                        clearFieldError('birthMmdd');
+                                        const clamped = clampStructuredMonthDay(
                                           e.target.value,
                                           birthParts.day,
-                                        ),
-                                      }));
-                                    }}
-                                    className="qm-select font-body"
-                                  >
-                                    <option value="">Month</option>
-                                    {CALENDAR_MONTH_OPTIONS.map((m) => (
-                                      <option key={m.value} value={m.value}>
-                                        {m.label}
-                                      </option>
-                                    ))}
-                                  </select>
-                                  <input
-                                    id="field-birth-mmdd"
-                                    type="text"
-                                    inputMode="numeric"
-                                    pattern="[0-9]*"
-                                    maxLength={2}
-                                    aria-label="Birth reminder day"
-                                    value={birthParts.day}
-                                    aria-invalid={fieldErrors.birthMmdd !== undefined}
-                                    aria-describedby={
-                                      fieldErrors.birthMmdd ? 'error-birth-mmdd' : undefined
-                                    }
-                                    placeholder="Day"
-                                    onChange={(e) => {
-                                      clearFieldError('birthMmdd');
-                                      updateDraft((d) => ({
-                                        ...d,
-                                        birthMmdd: combineMmDdParts(
+                                        );
+                                        updateDraft((d) => ({
+                                          ...d,
+                                          birthMmdd: combineMmDdParts(clamped.month, clamped.day),
+                                        }));
+                                      }}
+                                      className="qm-select font-body"
+                                    >
+                                      <option value="">Month</option>
+                                      {CALENDAR_MONTH_OPTIONS.map((m) => (
+                                        <option key={m.value} value={m.value}>
+                                          {m.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <input
+                                      id="field-birth-mmdd"
+                                      type="text"
+                                      inputMode="numeric"
+                                      pattern="[0-9]*"
+                                      maxLength={2}
+                                      aria-label="Birth reminder day"
+                                      value={birthParts.day}
+                                      aria-invalid={fieldErrors.birthMmdd !== undefined}
+                                      aria-describedby={
+                                        fieldErrors.birthMmdd ? 'error-birth-mmdd' : undefined
+                                      }
+                                      placeholder="Day"
+                                      onChange={(e) => {
+                                        clearFieldError('birthMmdd');
+                                        const clamped = clampStructuredMonthDay(
                                           birthParts.month,
                                           e.target.value,
-                                        ),
-                                      }));
-                                    }}
-                                    onBlur={() => {
-                                      if (birthParts.month.length > 0 && birthParts.day.length === 1) {
+                                        );
                                         updateDraft((d) => ({
                                           ...d,
-                                          birthMmdd: combineMmDdParts(
-                                            birthParts.month,
-                                            birthParts.day,
-                                            true,
-                                          ),
+                                          birthMmdd: combineMmDdParts(clamped.month, clamped.day),
                                         }));
-                                      }
-                                    }}
-                                    className="qm-input font-body text-center tabular-nums"
-                                  />
-                                </div>
-                                <FieldError id="error-birth-mmdd" message={fieldErrors.birthMmdd} />
-                              </fieldset>
+                                      }}
+                                      onBlur={() => {
+                                        if (birthParts.month.length > 0 && birthParts.day.length === 1) {
+                                          updateDraft((d) => ({
+                                            ...d,
+                                            birthMmdd: combineMmDdParts(
+                                              birthParts.month,
+                                              birthParts.day,
+                                              true,
+                                            ),
+                                          }));
+                                        }
+                                      }}
+                                      className="qm-input font-body text-center tabular-nums"
+                                    />
+                                  </div>
+                                  <FieldError id="error-birth-mmdd" message={fieldErrors.birthMmdd} />
+                                </fieldset>
 
-                              <fieldset className="flex flex-col gap-1.5 min-w-0">
-                                <legend className="font-body text-[0.875rem] font-medium text-[#1C1A17] mb-1">
-                                  Passing reminder
-                                </legend>
-                                <div className="grid grid-cols-[1fr_5.25rem] gap-2">
-                                  <select
-                                    id="field-death-month"
-                                    aria-label="Passing reminder month"
-                                    value={deathParts.month}
-                                    aria-invalid={fieldErrors.deathMmdd !== undefined}
-                                    onChange={(e) => {
-                                      clearFieldError('deathMmdd');
-                                      updateDraft((d) => ({
-                                        ...d,
-                                        deathMmdd: combineMmDdParts(
+                                <fieldset className="flex flex-col gap-1.5 min-w-0">
+                                  <legend className="font-body text-[0.875rem] font-medium text-[#1C1A17] mb-1">
+                                    Passing remembrance
+                                  </legend>
+                                  <div className="grid grid-cols-[1fr_5.25rem] gap-2">
+                                    <select
+                                      id="field-death-month"
+                                      aria-label="Passing reminder month"
+                                      value={deathParts.month}
+                                      aria-invalid={fieldErrors.deathMmdd !== undefined}
+                                      onChange={(e) => {
+                                        clearFieldError('deathMmdd');
+                                        const clamped = clampStructuredMonthDay(
                                           e.target.value,
                                           deathParts.day,
-                                        ),
-                                      }));
-                                    }}
-                                    className="qm-select font-body"
-                                  >
-                                    <option value="">Month</option>
-                                    {CALENDAR_MONTH_OPTIONS.map((m) => (
-                                      <option key={m.value} value={m.value}>
-                                        {m.label}
-                                      </option>
-                                    ))}
-                                  </select>
-                                  <input
-                                    id="field-death-mmdd"
-                                    type="text"
-                                    inputMode="numeric"
-                                    pattern="[0-9]*"
-                                    maxLength={2}
-                                    aria-label="Passing reminder day"
-                                    value={deathParts.day}
-                                    aria-invalid={fieldErrors.deathMmdd !== undefined}
-                                    aria-describedby={
-                                      fieldErrors.deathMmdd ? 'error-death-mmdd' : undefined
-                                    }
-                                    placeholder="Day"
-                                    onChange={(e) => {
-                                      clearFieldError('deathMmdd');
-                                      updateDraft((d) => ({
-                                        ...d,
-                                        deathMmdd: combineMmDdParts(
-                                          deathParts.month,
-                                          e.target.value,
-                                        ),
-                                      }));
-                                    }}
-                                    onBlur={() => {
-                                      if (deathParts.month.length > 0 && deathParts.day.length === 1) {
+                                        );
                                         updateDraft((d) => ({
                                           ...d,
-                                          deathMmdd: combineMmDdParts(
-                                            deathParts.month,
-                                            deathParts.day,
-                                            true,
-                                          ),
+                                          deathMmdd: combineMmDdParts(clamped.month, clamped.day),
                                         }));
+                                      }}
+                                      className="qm-select font-body"
+                                    >
+                                      <option value="">Month</option>
+                                      {CALENDAR_MONTH_OPTIONS.map((m) => (
+                                        <option key={m.value} value={m.value}>
+                                          {m.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <input
+                                      id="field-death-mmdd"
+                                      type="text"
+                                      inputMode="numeric"
+                                      pattern="[0-9]*"
+                                      maxLength={2}
+                                      aria-label="Passing reminder day"
+                                      value={deathParts.day}
+                                      aria-invalid={fieldErrors.deathMmdd !== undefined}
+                                      aria-describedby={
+                                        fieldErrors.deathMmdd ? 'error-death-mmdd' : undefined
                                       }
-                                    }}
-                                    className="qm-input font-body text-center tabular-nums"
-                                  />
-                                </div>
-                                <FieldError id="error-death-mmdd" message={fieldErrors.deathMmdd} />
-                              </fieldset>
+                                      placeholder="Day"
+                                      onChange={(e) => {
+                                        clearFieldError('deathMmdd');
+                                        const clamped = clampStructuredMonthDay(
+                                          deathParts.month,
+                                          e.target.value,
+                                        );
+                                        updateDraft((d) => ({
+                                          ...d,
+                                          deathMmdd: combineMmDdParts(clamped.month, clamped.day),
+                                        }));
+                                      }}
+                                      onBlur={() => {
+                                        if (deathParts.month.length > 0 && deathParts.day.length === 1) {
+                                          updateDraft((d) => ({
+                                            ...d,
+                                            deathMmdd: combineMmDdParts(
+                                              deathParts.month,
+                                              deathParts.day,
+                                              true,
+                                            ),
+                                          }));
+                                        }
+                                      }}
+                                      className="qm-input font-body text-center tabular-nums"
+                                    />
+                                  </div>
+                                  <FieldError id="error-death-mmdd" message={fieldErrors.deathMmdd} />
+                                </fieldset>
+                              </div>
                             </div>
                           );
                         })()}

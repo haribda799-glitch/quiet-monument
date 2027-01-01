@@ -427,7 +427,10 @@ export function RemembranceRitual({
       : undefined;
 
   return (
-    <div className="flex flex-col items-center text-center gap-3.5 select-none">
+    <div
+      data-ritual-root="true"
+      className="w-full max-w-[260px] mx-auto md:mx-0 flex flex-col items-center text-center gap-3.5 select-none"
+    >
       {/* Upper Zone: Unobstructed Lotus Artwork Stage (separate from press target below) */}
       <div
         data-ritual-zone="lotus-stage"
@@ -807,13 +810,16 @@ export function RemembranceRitual({
           </svg>
       </div>
 
-      {/* Lower Zone: Centered Tactile Hold Control / Completed Confirmation */}
+      {/* Lower Zone: Fixed-height Tactile Hold Control / Completed Confirmation (zero vertical shift) */}
       <div
         data-ritual-zone="hold-control"
-        className="flex flex-col items-center gap-1.5"
+        className="w-full h-[76px] min-h-[76px] shrink-0 flex flex-col items-center justify-center"
       >
         {!lit ? (
-          <>
+          <div
+            key="idle"
+            className="qm-ritual-slot-fade w-full flex flex-col items-center justify-center gap-1.5"
+          >
             <button
               type="button"
               aria-label={
@@ -854,16 +860,19 @@ export function RemembranceRitual({
                 Hold to Remember
               </span>
             </button>
-            <span className="font-label text-[0.75rem] text-light-on-surface-variant">
+            <span className="font-label text-[0.75rem] leading-[1.125rem] text-light-on-surface-variant">
               {reducedMotion ? 'Tap gently to remember' : 'Hold gently · 2 sec'}
             </span>
-          </>
+          </div>
         ) : (
-          <div className="flex flex-col items-center gap-1 min-h-[64px] justify-center">
-            <span className="font-body text-[0.9375rem] font-medium text-light-on-surface">
+          <div
+            key="lit"
+            className="qm-ritual-slot-fade w-full flex flex-col items-center justify-center gap-1"
+          >
+            <span className="font-body text-[0.9375rem] leading-[1.375rem] font-medium text-light-on-surface">
               Moment remembered
             </span>
-            <div className="flex items-center justify-center gap-2 font-label text-[0.75rem] text-light-on-surface-variant">
+            <div className="flex items-center justify-center gap-2 whitespace-nowrap font-label text-[0.75rem] text-light-on-surface-variant">
               <span>A quiet moment held</span>
               <span aria-hidden="true">·</span>
               <button

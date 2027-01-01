@@ -596,6 +596,97 @@ describe('@quiet-monument/web Mobile UX Redesign (M1-M11)', () => {
     });
   });
 
+  it('renders quiet ghost Return to Workspace link and locks RemembranceRitual geometry across idle and lit states', () => {
+    // 1. MonumentView with onReturnToWorkspace renders quiet ghost link inside <header>
+    const previewHtml = renderToStaticMarkup(
+      createElement(MonumentView, {
+        manifest: EXAMPLE_RELIC_MANIFEST,
+        mediaUrls: EXAMPLE_MEDIA_URLS,
+        deed: EXAMPLE_OWNERSHIP_DEED,
+        relicId: 'ghost-link-1',
+        onReturnToWorkspace: () => {},
+      }),
+    );
+    expect(previewHtml).toContain('<header');
+    expect(previewHtml).toContain('aria-label="Return to Workspace"');
+    expect(previewHtml).toContain('← Return to Workspace');
+    expect(previewHtml).toContain('bg-transparent');
+    expect(previewHtml).toContain('text-[#6E655B]');
+    expect(previewHtml).toContain('hover:text-[#2A2621]');
+    expect(previewHtml).toContain('hover:bg-[#2A2621]/[0.05]');
+    expect(previewHtml).toContain('rounded-full');
+    expect(previewHtml).not.toContain('qm-btn-secondary');
+    expect(previewHtml).not.toContain('bg-[#FBF9F4]');
+
+    // Embedded preview or guest view omits Return to Workspace
+    const guestHtml = renderToStaticMarkup(
+      createElement(MonumentView, {
+        manifest: EXAMPLE_RELIC_MANIFEST,
+        mediaUrls: EXAMPLE_MEDIA_URLS,
+        deed: EXAMPLE_OWNERSHIP_DEED,
+        relicId: 'guest-view-1',
+      }),
+    );
+    expect(guestHtml).not.toContain('Return to Workspace');
+
+    const embeddedHtml = renderToStaticMarkup(
+      createElement(MonumentView, {
+        embeddedInSheet: true,
+        manifest: EXAMPLE_RELIC_MANIFEST,
+        mediaUrls: EXAMPLE_MEDIA_URLS,
+        deed: EXAMPLE_OWNERSHIP_DEED,
+        relicId: 'embedded-view-1',
+        onReturnToWorkspace: () => {},
+      }),
+    );
+    expect(embeddedHtml).not.toContain('Return to Workspace');
+
+    // 2. RemembranceRitual invariant dimensions in both idle and completed (lit) states
+    const assertInvariantRitualBox = (html: string) => {
+      expect(html).toContain('data-ritual-root="true"');
+      expect(html).toContain('w-full max-w-[260px] mx-auto md:mx-0');
+      expect(html).toContain('w-[68px] h-[68px]');
+      expect(html).toContain('<svg width="68" height="68"');
+      expect(html).toContain('w-full h-[76px] min-h-[76px] shrink-0');
+      expect(html).toContain('qm-ritual-slot-fade');
+    };
+
+    const idleHtml = renderToStaticMarkup(
+      createElement(RemembranceRitual, { relicKey: 'invariant-idle-1' }),
+    );
+    assertInvariantRitualBox(idleHtml);
+    expect(idleHtml).toContain('Hold to Remember');
+
+    const store = new Map<string, string>();
+    const memoryStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+      removeItem: (key: string) => {
+        store.delete(key);
+      },
+    };
+    const origLocalStorage = globalThis.localStorage;
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: memoryStorage,
+    });
+    try {
+      recordWarmthLit('invariant-lit-1', Date.now(), memoryStorage);
+      const litHtml = renderToStaticMarkup(
+        createElement(RemembranceRitual, { relicKey: 'invariant-lit-1' }),
+      );
+      assertInvariantRitualBox(litHtml);
+      expect(litHtml).toContain('Moment remembered');
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: origLocalStorage,
+      });
+    }
+  });
+
   it('enforces Rules of Hooks across all components and custom hooks in apps/web/src', () => {
     const srcDir = path.resolve(
       path.dirname(fileURLToPath(import.meta.url)),

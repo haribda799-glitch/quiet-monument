@@ -12,6 +12,8 @@ export interface MonumentViewProps {
   deed: OwnershipDeedMetadata;
   relicId: string;
   onDownloadEncryptedArchive?: () => void;
+  /** Optional handler to show a quiet archival return link in workspace preview mode. */
+  onReturnToWorkspace?: () => void;
   /** Renders gracefully inside a scrollable mobile bottom sheet without locking height to 100dvh. */
   embeddedInSheet?: boolean;
 }
@@ -34,6 +36,7 @@ export function MonumentView({
   deed,
   relicId,
   onDownloadEncryptedArchive,
+  onReturnToWorkspace,
   embeddedInSheet = false,
 }: MonumentViewProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -93,6 +96,18 @@ export function MonumentView({
 
   const visibleTabs = getVisibleDrawerTabs(manifest);
 
+  const hasWorkspaceBackBar = onReturnToWorkspace !== undefined && !embeddedInSheet;
+  const portraitOuterMaxHClass = embeddedInSheet
+    ? ''
+    : hasWorkspaceBackBar
+      ? 'max-h-[32dvh] sm:max-h-[40dvh] md:max-h-[60dvh]'
+      : 'max-h-[34dvh] sm:max-h-[42dvh] md:max-h-[68dvh]';
+  const portraitInnerMaxHClass = embeddedInSheet
+    ? ''
+    : hasWorkspaceBackBar
+      ? 'max-h-[calc(32dvh-18px)] sm:max-h-[calc(40dvh-18px)] md:max-h-[calc(60dvh-34px)]'
+      : 'max-h-[calc(34dvh-18px)] sm:max-h-[calc(42dvh-18px)] md:max-h-[calc(68dvh-34px)]';
+
   const openDrawerTab = (tabId: DrawerTabId) => {
     setActiveTab(tabId);
     setDrawerOpen(true);
@@ -108,8 +123,21 @@ export function MonumentView({
           : 'px-4 sm:px-gutter-2xl py-gutter-sm sm:py-gutter-lg'
       }
     >
-      {/* Top quiet space */}
-      <div className="h-1 shrink-0" aria-hidden="true" />
+      {/* Top quiet space or subtle workspace return bar */}
+      {hasWorkspaceBackBar ? (
+        <header className="relative z-20 w-full max-w-5xl mx-auto shrink-0 flex items-center justify-start pt-0.5 sm:pt-1 pb-3 md:pb-5">
+          <button
+            type="button"
+            aria-label="Return to Workspace"
+            onClick={onReturnToWorkspace}
+            className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[40px] px-3.5 -ml-2 rounded-full bg-transparent font-body text-[0.875rem] font-medium text-[#6E655B] hover:text-[#2A2621] hover:bg-[#2A2621]/[0.05] transition-colors duration-200 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7A4E2D] cursor-pointer"
+          >
+            ← Return to Workspace
+          </button>
+        </header>
+      ) : (
+        <div className="h-1 shrink-0" aria-hidden="true" />
+      )}
 
       {/* Clean asymmetrical 2-column spread (desktop) / single-viewport stack (mobile) */}
       <main className="relative z-10 w-full max-w-5xl mx-auto my-auto min-h-0 flex items-center">
@@ -117,16 +145,10 @@ export function MonumentView({
           {/* LEFT COLUMN: 4:5 portrait in cotton museum mat + ARCHIVE NO. XXX */}
           <figure className="md:col-span-6 flex flex-col items-center md:items-start">
             <div
-              className={`w-full max-w-[180px] sm:max-w-[280px] md:max-w-[380px] lg:max-w-md ${
-                embeddedInSheet ? '' : 'max-h-[34dvh] sm:max-h-[42dvh] md:max-h-[68dvh]'
-              } bg-cotton p-gutter-sm sm:p-gutter-md border border-light-outline sunlit-print-shadow rounded-sm`}
+              className={`w-full max-w-[180px] sm:max-w-[280px] md:max-w-[380px] lg:max-w-md ${portraitOuterMaxHClass} bg-cotton p-gutter-sm sm:p-gutter-md border border-light-outline sunlit-print-shadow rounded-sm`}
             >
               <div
-                className={`w-full aspect-[4/5] ${
-                  embeddedInSheet
-                    ? ''
-                    : 'max-h-[calc(34dvh-18px)] sm:max-h-[calc(42dvh-18px)] md:max-h-[calc(68dvh-34px)]'
-                } overflow-hidden rounded-sm bg-cotton-inset`}
+                className={`w-full aspect-[4/5] ${portraitInnerMaxHClass} overflow-hidden rounded-sm bg-cotton-inset`}
               >
                 {portraitSrc !== undefined ? (
                   <img
@@ -239,7 +261,7 @@ export function MonumentView({
             )}
 
             {/* Signature isolated Hold-to-Remember ritual */}
-            <div className="self-center md:self-start">
+            <div className="w-full max-w-[260px] mx-auto md:mx-0">
               <RemembranceRitual relicKey={relicId} />
             </div>
           </section>

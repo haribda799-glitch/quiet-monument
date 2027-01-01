@@ -1599,41 +1599,32 @@ export function KeeperWorkspace() {
       : 'DRAFT';
 
     return (
-      <div className="relative">
-        <MonumentView
-          manifest={previewManifest}
-          mediaUrls={previewMediaUrls}
-          deed={{
-            archiveNumber: archiveNum,
-            keeperDisplay: 'Family Keeper (Preview)',
-            statusLabel: activeDraft.sealedMeta ? 'Sealed Preview' : 'Local Draft Preview',
-            dualArchivingLabel: 'Preview before permanent sealing',
-            primaryUri: activeDraft.sealedMeta?.primaryUri ?? 'Pending permanent archiving',
-            mirrorUri: activeDraft.sealedMeta?.mirrorUri ?? '',
-            contentHash: activeDraft.sealedMeta?.contentHash ?? (`0x${'0'.repeat(64)}` as const),
-            registryRelicId: activeDraft.sealedMeta ? String(activeDraft.sealedMeta.relicId) : 'Draft',
-            networkLabel: registry.networkLabel,
-            ...(registry.registryAddress !== null
-              ? {
-                  registryAddress: registry.registryAddress,
-                  registryExplorerUrl: buildAddressExplorerUrl(
-                    registry.registryAddress,
-                    networkConfig.explorerBaseUrl,
-                  ),
-                }
-              : {}),
-          }}
-          relicId={`preview-${activeDraft.id}`}
-        />
-        <button
-          type="button"
-          aria-label="Return to Workspace"
-          onClick={() => setPreviewMode(false)}
-          className="fixed top-3 left-3 sm:top-5 sm:left-5 z-50 qm-btn-secondary bg-[#FBF9F4] rounded-full px-3.5 sm:px-4 text-[14px] sm:text-[15px] shadow-[0_6px_24px_rgba(28,26,23,0.1)] cursor-pointer"
-        >
-          ← Return to Workspace
-        </button>
-      </div>
+      <MonumentView
+        manifest={previewManifest}
+        mediaUrls={previewMediaUrls}
+        deed={{
+          archiveNumber: archiveNum,
+          keeperDisplay: 'Family Keeper (Preview)',
+          statusLabel: activeDraft.sealedMeta ? 'Sealed Preview' : 'Local Draft Preview',
+          dualArchivingLabel: 'Preview before permanent sealing',
+          primaryUri: activeDraft.sealedMeta?.primaryUri ?? 'Pending permanent archiving',
+          mirrorUri: activeDraft.sealedMeta?.mirrorUri ?? '',
+          contentHash: activeDraft.sealedMeta?.contentHash ?? (`0x${'0'.repeat(64)}` as const),
+          registryRelicId: activeDraft.sealedMeta ? String(activeDraft.sealedMeta.relicId) : 'Draft',
+          networkLabel: registry.networkLabel,
+          ...(registry.registryAddress !== null
+            ? {
+                registryAddress: registry.registryAddress,
+                registryExplorerUrl: buildAddressExplorerUrl(
+                  registry.registryAddress,
+                  networkConfig.explorerBaseUrl,
+                ),
+              }
+            : {}),
+        }}
+        relicId={`preview-${activeDraft.id}`}
+        onReturnToWorkspace={() => setPreviewMode(false)}
+      />
     );
   }
 
